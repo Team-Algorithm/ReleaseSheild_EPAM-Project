@@ -3,16 +3,23 @@ import { Box, Text } from 'ink';
 
 export interface StatusBarProps {
   repo?: string;
-  branch?: string;
+  tools?: string;
+  lastScan?: string;
 }
 
 export function StatusBar({
-  repo = '.',
-  branch = 'main'
+  repo = './NodeGoat',
+  tools = 'trivy, semgrep, gitleaks',
+  lastScan = 'none'
 }: StatusBarProps) {
   return (
-    <Box flexDirection="row" justifyContent="space-between" width="100%" marginTop={1}>
-      <Text dimColor>{repo}:{branch}</Text>
+    <Box flexDirection="row" marginY={0}>
+      <Text dimColor>repo </Text>
+      <Text>{repo}   </Text>
+      <Text dimColor>tools </Text>
+      <Text>{tools}   </Text>
+      <Text dimColor>last scan </Text>
+      <Text>{lastScan}</Text>
     </Box>
   );
 }

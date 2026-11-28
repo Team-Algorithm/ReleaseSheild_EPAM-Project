@@ -175,6 +175,25 @@ export function ResultsScreen({ summary, columns: propColumns }: ResultsScreenPr
           </Text>
         )}
       </Box>
+
+      {/* Database persistence status */}
+      {summary.persistence && (
+        <Box marginTop={1}>
+          {summary.persistence.persisted ? (
+            <Text color={safeGreen}>
+              Database: Persisted to Supabase (Scan: {summary.persistence.scanId ?? 'OK'}, {summary.persistence.issuesUpserted} issues, {summary.persistence.occurrencesInserted} occurrences)
+            </Text>
+          ) : summary.persistence.skipped ? (
+            <Text color={safeYellow}>
+              Database: Skipped ({summary.persistence.error ?? 'credentials not configured'})
+            </Text>
+          ) : (
+            <Text color={safeRed}>
+              Database: Persistence failed ({summary.persistence.error ?? 'unknown error'})
+            </Text>
+          )}
+        </Box>
+      )}
     </Box>
   );
 }

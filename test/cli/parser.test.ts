@@ -57,6 +57,12 @@ describe("parseCommand", () => {
     expect(res.flags["tools"]).toEqual(["trivy", "semgrep"]);
   });
 
+  it("parses positional arguments for repo, organization, and user", () => {
+    const res = parseCommand("/scan ./NodeGoat AcmeCorp alice");
+    expect(res.name).toBe("scan");
+    expect(res.args).toEqual(["./NodeGoat", "AcmeCorp", "alice"]);
+  });
+
   it("parses quoted arguments with spaces", () => {
     const res = parseCommand('/scan "my project folder" --tool="special tool"');
     expect(res.args).toEqual(["my project folder"]);

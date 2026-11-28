@@ -20,6 +20,10 @@ import {
   deduplicateWithStats,
   writeDeduplicatedFindings,
 } from './Deduplication/deduplicate.js';
+import {
+  defaultPersistenceAdapter,
+} from './Database/supabase-persistence.js';
+import type { PersistenceResult } from './Database/types.js';
 
 import type {
   ToolName,
@@ -293,6 +297,7 @@ export async function runScan(
 
     let savedPath = '';
     let deduplicationSummary: DeduplicationSummary | undefined;
+    let persistenceSummary: PersistenceResult | undefined;
 
     if (sarifLogs.length > 0) {
       try {
@@ -344,6 +349,28 @@ export async function runScan(
         };
 
         savedPath = canonicalSavedPath;
+
+        // Phase 4: Database persistence (persists from deduplicated-findings.json before returning to CLI)
+        if (!options?.skipDatabasePersistence) {
+          try {
+            persistenceSummary = await defaultPersistenceAdapter.persistFromDeduplicatedFile({
+              deduplicatedFilePath: deduplicatedOutputPath,
+              targetPath,
+              organizationName: options?.organizationName,
+              userName: options?.userName,
+              toolsRequested: tools,
+              toolResults: results,
+              issuesOverride: deduplicated.issues,
+            });
+          } catch (dbError) {
+            persistenceSummary = {
+              persisted: false,
+              issuesUpserted: 0,
+              occurrencesInserted: 0,
+              error: dbError instanceof Error ? dbError.message : String(dbError),
+            };
+          }
+        }
       } catch (mergeError) {
         // Clean up any partial outputs so a failed scan cannot leave stale files on disk (best-effort)
         await Promise.allSettled([
@@ -365,7 +392,11 @@ export async function runScan(
       }
     }
 
-    return buildSummary(results, savedPath, deduplicationSummary);
+    const summary = buildSummary(results, savedPath, deduplicationSummary);
+    if (persistenceSummary) {
+      summary.persistence = persistenceSummary;
+    }
+    return summary;
   }
 
   // Preserved test / mock simulation path (used by automated tests with speedMultiplier)

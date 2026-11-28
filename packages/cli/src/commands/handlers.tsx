@@ -121,10 +121,12 @@ export function registerDefaultCommands(
   registry.register({
     name: 'scan',
     description: 'Run a security scan with selected tools',
-    usage: '/scan [path] [--tools trivy,gitleaks] [--fail <tool>]',
+    usage: '/scan [path] [organization] [user] [--tools trivy,gitleaks] [--fail <tool>]',
     handler: (cmd) => {
-      // Positional argument: target path to scan (if provided)
+      // Positional arguments: target path, organization name, user name
       const targetPath = cmd.args.length > 0 ? cmd.args[0] : undefined;
+      const organizationName = cmd.args.length > 1 ? cmd.args[1] : undefined;
+      const userName = cmd.args.length > 2 ? cmd.args[2] : undefined;
 
       // Parse --tools flag
       let preselectedTools: ToolName[] | undefined;
@@ -158,6 +160,8 @@ export function registerDefaultCommands(
       ctx.setOutput(
         <ScanScreen
           targetPath={targetPath}
+          organizationName={organizationName}
+          userName={userName}
           preselectedTools={preselectedTools}
           failTool={failTool}
           onComplete={(summary) => {

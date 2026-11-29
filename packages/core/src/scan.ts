@@ -15,6 +15,15 @@ import {
   normalizeSarif,
   writeNormalizedFindings,
 } from './Normalization/normalize.js';
+import { fingerprintFinding } from './Fingerprinting/fingerprint.js';
+import {
+  deduplicateWithStats,
+  writeDeduplicatedFindings,
+} from './Deduplication/deduplicate.js';
+import {
+  defaultPersistenceAdapter,
+} from './Database/supabase-persistence.js';
+import type { PersistenceResult } from './Database/types.js';
 
 import type {
   ToolName,
@@ -22,8 +31,56 @@ import type {
   SeverityCounts,
   ScanSummary,
   ScanOptions,
-  ScanUpdateCallback
+  ScanUpdateCallback,
+  DeduplicationSummary
 } from './types.js';
+
+export function resolveScanRepoId(targetPath: string): string {
+  if (!targetPath || !targetPath.trim()) {
+    return 'unknown-repo';
+  }
+  try {
+    const resolved = path.resolve(targetPath);
+    if (!fsSync.existsSync(resolved)) {
+      const base = path.basename(resolved);
+      return base && base !== '.' && base !== path.sep ? base : 'unknown-repo';
+    }
+
+    let currentDir = fsSync.statSync(resolved).isFile()
+      ? path.dirname(resolved)
+      : resolved;
+
+    let dir = currentDir;
+    while (dir) {
+      if (fsSync.existsSync(path.join(dir, '.git'))) {
+        const repoName = path.basename(dir);
+        if (repoName && repoName !== '.' && repoName !== path.sep) {
+          return repoName;
+        }
+      }
+      const parent = path.dirname(dir);
+      if (parent === dir) break;
+      dir = parent;
+    }
+
+    const base = path.basename(currentDir);
+    if (base && base !== '.' && base !== path.sep) {
+      return base;
+    }
+  } catch {
+    // Fall back to basename of targetPath if stat fails
+  }
+  const fallback = path.basename(path.resolve(targetPath));
+  return fallback && fallback !== '.' && fallback !== path.sep ? fallback : 'unknown-repo';
+}
+
+async function removeFileBestEffort(filePath: string): Promise<void> {
+  try {
+    await fs.rm(filePath, { force: true });
+  } catch {
+    // Best-effort cleanup: ignore cleanup failures so they do not mask scan errors
+  }
+}
 
 declare const process: {
   env: Record<string, string | undefined>;
@@ -80,10 +137,22 @@ export async function runScan(
       path.dirname(finalOutputPath),
       'normalized-findings.json'
     );
+    const fingerprintedOutputPath = path.join(
+      path.dirname(finalOutputPath),
+      'fingerprinted-findings.json'
+    );
+    const deduplicatedOutputPath = path.join(
+      path.dirname(finalOutputPath),
+      'deduplicated-findings.json'
+    );
 
-    // Prevent an old report from being mistaken for the current scan.
-    await fs.rm(finalOutputPath, { force: true });
-    await fs.rm(normalizedOutputPath, { force: true });
+    // Prevent an old report from being mistaken for the current scan (best-effort).
+    await Promise.allSettled([
+      removeFileBestEffort(finalOutputPath),
+      removeFileBestEffort(normalizedOutputPath),
+      removeFileBestEffort(fingerprintedOutputPath),
+      removeFileBestEffort(deduplicatedOutputPath),
+    ]);
 
     const results = await Promise.all(
       tools.map(async (tool): Promise<ToolResult> => {
@@ -227,15 +296,91 @@ export async function runScan(
     }
 
     let savedPath = '';
+    let deduplicationSummary: DeduplicationSummary | undefined;
+    let persistenceSummary: PersistenceResult | undefined;
 
     if (sarifLogs.length > 0) {
       try {
         const merged = mergeSarif(sarifLogs);
         await writeSarifFile(finalOutputPath, merged);
-        const normalized = normalizeSarif(merged, { repoRoot: targetPath });
+
+        // Phase 1: Normalization (use a single consistent repoId for all runs in this scan)
+        const scanRepoId = resolveScanRepoId(targetPath);
+        const normalized = normalizeSarif(merged, {
+          repoRoot: targetPath,
+          repoId: scanRepoId,
+        });
         await writeNormalizedFindings(normalizedOutputPath, normalized);
+
+        // Phase 2: Fingerprinting
+        const fingerprinted = normalized.map(fingerprintFinding);
+
+        // Exclude evidence because Gitleaks evidence may contain secrets.
+        const safeOutput = fingerprinted.map((finding) => ({
+          repoId: finding.repoId,
+          scanner: finding.scanner,
+          ruleId: finding.ruleId,
+          title: finding.title,
+          normalizedTitle: finding.normalizedTitle,
+          severity: finding.severity,
+          filePath: finding.filePath,
+          startLine: finding.startLine,
+          endLine: finding.endLine,
+          startColumn: finding.startColumn,
+          endColumn: finding.endColumn,
+          codeFingerprint: finding.codeFingerprint,
+          issueFingerprint: finding.issueFingerprint,
+        }));
+
+        await fs.writeFile(
+          fingerprintedOutputPath,
+          JSON.stringify(safeOutput, null, 2),
+          'utf8'
+        );
+
+        // Phase 3: Repository-scoped deduplication
+        const deduplicated = deduplicateWithStats(safeOutput);
+        await writeDeduplicatedFindings(deduplicatedOutputPath, deduplicated);
+
+        deduplicationSummary = {
+          totalInput: deduplicated.totalInput,
+          uniqueIssues: deduplicated.issues.length,
+          duplicatesRemoved: deduplicated.duplicatesRemoved,
+        };
+
         savedPath = canonicalSavedPath;
+
+        // Phase 4: Database persistence (persists from deduplicated-findings.json before returning to CLI)
+        if (!options?.skipDatabasePersistence) {
+          try {
+            persistenceSummary = await defaultPersistenceAdapter.persistFromDeduplicatedFile({
+              deduplicatedFilePath: deduplicatedOutputPath,
+              targetPath,
+              organizationName: options?.organizationName,
+              userName: options?.userName,
+              toolsRequested: tools,
+              toolResults: results,
+              issuesOverride: deduplicated.issues,
+            });
+          } catch (dbError) {
+            persistenceSummary = {
+              persisted: false,
+              issuesUpserted: 0,
+              occurrencesInserted: 0,
+              error: dbError instanceof Error ? dbError.message : String(dbError),
+            };
+          }
+        }
       } catch (mergeError) {
+        // Clean up any partial outputs so a failed scan cannot leave stale files on disk (best-effort)
+        await Promise.allSettled([
+          removeFileBestEffort(finalOutputPath),
+          removeFileBestEffort(normalizedOutputPath),
+          removeFileBestEffort(fingerprintedOutputPath),
+          removeFileBestEffort(deduplicatedOutputPath),
+        ]);
+        deduplicationSummary = undefined;
+
         // If merging or writing fails, report error clearly and do not represent overall scan as fully successful
         savedPath = '';
         for (const res of results) {
@@ -247,7 +392,11 @@ export async function runScan(
       }
     }
 
-    return buildSummary(results, savedPath);
+    const summary = buildSummary(results, savedPath, deduplicationSummary);
+    if (persistenceSummary) {
+      summary.persistence = persistenceSummary;
+    }
+    return summary;
   }
 
   // Preserved test / mock simulation path (used by automated tests with speedMultiplier)

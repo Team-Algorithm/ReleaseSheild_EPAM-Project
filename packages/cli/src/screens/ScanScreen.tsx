@@ -15,7 +15,7 @@ interface ToolSelection {
 
 const ALL_TOOLS: ToolSelection[] = [
   { name: 'trivy', label: 'Trivy', selected: true },
-  { name: 'semgrep', label: 'Semgrep', selected: true },
+  { name: 'semgrep', label: 'Semgrep', selected: false },
   { name: 'gitleaks', label: 'Gitleaks', selected: true }
 ];
 
@@ -27,6 +27,8 @@ interface ToolState {
 
 export interface ScanScreenProps {
   targetPath?: string;
+  organizationName?: string;
+  userName?: string;
   preselectedTools?: ToolName[];
   failTool?: ToolName;
   onComplete: (summary: ScanSummary) => void;
@@ -36,6 +38,8 @@ export interface ScanScreenProps {
 
 export function ScanScreen({
   targetPath,
+  organizationName,
+  userName,
   preselectedTools,
   failTool,
   onComplete,
@@ -99,6 +103,8 @@ export function ScanScreen({
 
       runScan(selectedTools, handleUpdate, {
         targetPath,
+        organizationName,
+        userName,
         failTool,
         abortSignal: controller.signal
       }).then((result) => {
@@ -109,7 +115,7 @@ export function ScanScreen({
         }
       });
     },
-    [targetPath, failTool, onComplete]
+    [targetPath, organizationName, userName, failTool, onComplete]
   );
 
   // Auto-start if tools were preselected

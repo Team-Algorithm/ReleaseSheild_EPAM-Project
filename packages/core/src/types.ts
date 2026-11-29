@@ -191,3 +191,23 @@ export interface ToolRunner {
   buildArgs(targetPath: string, outputPath: string): string[];
   run(options: ToolRunOptions): Promise<ToolRunOutput>;
 }
+
+// --- Remediation Redactor Types ---
+
+export interface RedactionSummaryItem {
+  type: string;
+  count: number;
+}
+
+export interface RedactedPromptContext {
+  issueId: string;
+  scanner: ToolName;
+  ruleId: string | null;
+  filePath: string;
+  startLine: number | null;
+  endLine: number | null;
+  blocked: boolean;
+  blockReason?: string;
+  redactedSnippet: string;
+  redactionsApplied: { type: string; count: number }[];
+}

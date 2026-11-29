@@ -11,7 +11,8 @@
     "start": "node packages/cli/dist/index.js",
     "typecheck": "tsc --build",
     "build": "tsc --build",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:redactor": "tsx packages/core/src/Remediation/dry-run-redactor.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.5",

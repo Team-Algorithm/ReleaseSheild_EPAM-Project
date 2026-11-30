@@ -145,4 +145,31 @@ describe("runNonInteractiveScan CLI", () => {
     expect(parsed.totalCounts).toEqual({ high: 2, medium: 1, low: 0 });
     expect(parsed.tools[0].tool).toBe("gitleaks");
   });
+
+  it("forwards organizationName and userName to runScan", async () => {
+    const mockSummary: ScanSummary = {
+      tools: [],
+      totalCounts: { high: 0, medium: 0, low: 0 },
+      totalDurationSec: 0.1,
+      savedPath: "./packages/core/results/result.sarif"
+    };
+
+    const runScanSpy = vi.spyOn(core, "runScan").mockResolvedValue(mockSummary);
+
+    const exitCode = await runNonInteractiveScan({
+      repo: "./custom-repo",
+      organizationName: "SecurityTeam",
+      userName: "bob",
+      tools: ["trivy"],
+      json: true
+    });
+
+    expect(exitCode).toBe(0);
+    expect(runScanSpy).toHaveBeenCalledWith(["trivy"], undefined, {
+      failTool: undefined,
+      targetPath: "./custom-repo",
+      organizationName: "SecurityTeam",
+      userName: "bob"
+    });
+  });
 });

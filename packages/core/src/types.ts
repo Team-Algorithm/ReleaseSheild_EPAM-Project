@@ -28,11 +28,26 @@ export interface Finding {
   message: string;
 }
 
+export interface DeduplicationSummary {
+  totalInput: number;
+  uniqueIssues: number;
+  duplicatesRemoved: number;
+}
+
 export interface ScanSummary {
   tools: ToolResult[];
   totalCounts: SeverityCounts;
   totalDurationSec: number;
   savedPath: string;
+  deduplication?: DeduplicationSummary;
+  persistence?: {
+    persisted: boolean;
+    skipped?: boolean;
+    scanId?: string;
+    issuesUpserted: number;
+    occurrencesInserted: number;
+    error?: string;
+  };
 }
 
 export interface ScanOptions {
@@ -42,6 +57,9 @@ export interface ScanOptions {
   targetPath?: string;
   outputPath?: string;
   sarifFiles?: Record<ToolName, string>;
+  skipDatabasePersistence?: boolean;
+  organizationName?: string;
+  userName?: string;
 }
 
 export interface ToolUpdate {

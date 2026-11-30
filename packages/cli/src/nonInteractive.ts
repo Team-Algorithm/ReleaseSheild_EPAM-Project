@@ -3,6 +3,8 @@ import { runScan } from "@releaseshield/core";
 
 export interface CliScanArgs {
   repo?: string;
+  organizationName?: string;
+  userName?: string;
   tools: ToolName[];
   json: boolean;
   failTool?: ToolName;
@@ -17,6 +19,8 @@ export function parseCliArgs(argv: string[]): {
   let isScanCommand = false;
   let isHelp = false;
   let repo: string | undefined;
+  let organizationName: string | undefined;
+  let userName: string | undefined;
   let tools: ToolName[] = ["trivy", "semgrep", "gitleaks"];
   let json = false;
   let failTool: ToolName | undefined;
@@ -47,15 +51,21 @@ export function parseCliArgs(argv: string[]): {
       if (i + 1 < args.length && !args[i + 1].startsWith("-")) {
         failTool = validateTool(args[++i]);
       }
-    } else if (!arg.startsWith("-") && !repo && isScanCommand) {
-      repo = arg;
+    } else if (!arg.startsWith("-") && isScanCommand) {
+      if (!repo) {
+        repo = arg;
+      } else if (!organizationName) {
+        organizationName = arg;
+      } else if (!userName) {
+        userName = arg;
+      }
     }
   }
 
   return {
     isScanCommand,
     isHelp,
-    args: { repo, tools, json, failTool },
+    args: { repo, organizationName, userName, tools, json, failTool },
   };
 }
 
@@ -87,6 +97,8 @@ export async function runNonInteractiveScan(
   const summary: ScanSummary = await runScan(options.tools, undefined, {
     failTool: options.failTool,
     targetPath: options.repo,
+    organizationName: options.organizationName,
+    userName: options.userName,
   });
 
   if (options.json) {
@@ -106,11 +118,31 @@ export async function runNonInteractiveScan(
     process.stdout.write(
       `Findings: ${totalFindings} total (High: ${summary.totalCounts.high}, Medium: ${summary.totalCounts.medium}, Low: ${summary.totalCounts.low})\n`,
     );
+    if (summary.deduplication) {
+      process.stdout.write(
+        `Deduplicated: ${summary.deduplication.uniqueIssues} unique issues (${summary.deduplication.duplicatesRemoved} duplicates removed from ${summary.deduplication.totalInput} raw findings)\n`,
+      );
+    }
     process.stdout.write(`Total time: ${summary.totalDurationSec}s\n`);
     if (summary.savedPath) {
       process.stdout.write(`Saved: ${summary.savedPath}\n`);
     } else {
       process.stdout.write("No report saved\n");
+    }
+    if (summary.persistence) {
+      if (summary.persistence.persisted) {
+        process.stdout.write(
+          `Database: Persisted to Supabase (Scan: ${summary.persistence.scanId ?? 'OK'}, ${summary.persistence.issuesUpserted} issues, ${summary.persistence.occurrencesInserted} occurrences)\n`
+        );
+      } else if (summary.persistence.skipped) {
+        process.stdout.write(
+          `Database: Skipped (${summary.persistence.error ?? 'credentials not configured'})\n`
+        );
+      } else {
+        process.stdout.write(
+          `Database: Persistence failed (${summary.persistence.error ?? 'unknown error'})\n`
+        );
+      }
     }
   }
 

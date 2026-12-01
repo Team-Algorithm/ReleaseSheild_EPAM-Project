@@ -205,6 +205,30 @@ describe('resolveRepoName', () => {
     expect(resolveRepoName('./NodeGoat')).toBe('NodeGoat');
   });
 
+  it('handles Windows, POSIX, relative, trailing-separator, and empty/root paths cross-platform', () => {
+    delete process.env.RELEASESHIELD_REPO;
+
+    // Windows absolute paths (with/without trailing separators) and UNC paths
+    expect(resolveRepoName('C:\\Users\\dev\\repos\\MyService')).toBe('MyService');
+    expect(resolveRepoName('D:\\Gitshit\\ThreatLens\\')).toBe('ThreatLens');
+    expect(resolveRepoName('D:/Gitshit/ThreatLens/')).toBe('ThreatLens');
+    expect(resolveRepoName('\\\\server\\share\\ThreatLens\\')).toBe('ThreatLens');
+
+    // POSIX absolute paths (with/without trailing slashes)
+    expect(resolveRepoName('/opt/workspaces/api-gateway')).toBe('api-gateway');
+    expect(resolveRepoName('/opt/workspaces/api-gateway///')).toBe('api-gateway');
+
+    // Relative paths (forward and backward slashes, trailing separators)
+    expect(resolveRepoName('./nested/project-a/')).toBe('project-a');
+    expect(resolveRepoName('.\\nested\\project-b\\')).toBe('project-b');
+
+    // Root-only or empty/whitespace paths fall back cleanly
+    expect(resolveRepoName('/')).toBe('.');
+    expect(resolveRepoName('C:\\')).toBe('.');
+    expect(resolveRepoName('')).toBe('ReleaseSheild_EPAM-Project');
+    expect(resolveRepoName('   ')).toBe('ReleaseSheild_EPAM-Project');
+  });
+
   it('resolves actual repository name for current workspace default (.)', () => {
     delete process.env.RELEASESHIELD_REPO;
     const name = resolveRepoName('.');

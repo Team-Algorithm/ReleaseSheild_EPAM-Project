@@ -1,21 +1,20 @@
-import type { FindingEvidence, NormalizedScanner } from "../Normalization/normalize.js";
+import {
+  sanitizeScannerEvidence,
+  type EvidenceSanitizationContext,
+} from "../Normalization/evidence-sanitizer.js";
+import type {
+  FindingEvidence,
+  NormalizedScanner,
+} from "../Normalization/normalize.js";
 
 /**
- * Strips raw secret material (such as Gitleaks snippet) before sending
- * finding evidence to Supabase PostgreSQL.
+ * Applies the strict scanner-specific allowlist and recursive secret-safe
+ * evidence sanitizer before persisting to PostgreSQL or database-ready JSON.
  */
 export function sanitizeEvidenceForDb(
   scanner: NormalizedScanner,
-  evidence: FindingEvidence | null | undefined
+  evidence: FindingEvidence | null | undefined,
+  context: EvidenceSanitizationContext = {}
 ): FindingEvidence | null {
-  if (!evidence) {
-    return null;
-  }
-
-  if (scanner !== "gitleaks") {
-    return evidence;
-  }
-
-  const { snippet: _omittedSecret, ...safeEvidence } = evidence;
-  return safeEvidence;
+  return sanitizeScannerEvidence(scanner, evidence, context);
 }

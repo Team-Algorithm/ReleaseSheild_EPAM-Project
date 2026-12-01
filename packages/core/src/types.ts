@@ -57,6 +57,8 @@ export interface ScanOptions {
   targetPath?: string;
   outputPath?: string;
   sarifFiles?: Record<ToolName, string>;
+  /** Optional per-scan execution reference stored only on occurrence metadata (never hashed). */
+  scanRef?: string;
   skipDatabasePersistence?: boolean;
   organizationName?: string;
   userName?: string;

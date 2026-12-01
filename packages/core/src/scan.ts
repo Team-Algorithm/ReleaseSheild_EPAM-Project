@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import * as fs from 'node:fs/promises';
 import * as fsSync from 'node:fs';
@@ -16,14 +17,19 @@ import {
   writeNormalizedFindings,
 } from './Normalization/normalize.js';
 import {
-  fingerprintFinding,
+  fingerprintFindings,
   toSafeFingerprintedFinding,
   type SafeFingerprintedFinding,
 } from './Fingerprinting/fingerprint.js';
+import { ScanAstCache } from './Fingerprinting/ast/ast-cache.js';
 import {
   deduplicateWithStats,
   writeDeduplicatedFindings,
 } from './Deduplication/deduplicate.js';
+import {
+  buildDatabaseReadyOutput,
+  writeDatabaseReadyOutput,
+} from './Database/database-ready.js';
 import {
   defaultPersistenceAdapter,
 } from './Database/supabase-persistence.js';
@@ -149,6 +155,10 @@ export async function runScan(
       path.dirname(finalOutputPath),
       'deduplicated-findings.json'
     );
+    const databaseReadyOutputPath = path.join(
+      path.dirname(finalOutputPath),
+      'database-ready-findings.json'
+    );
 
     // Prevent an old report from being mistaken for the current scan (best-effort).
     await Promise.allSettled([
@@ -156,6 +166,7 @@ export async function runScan(
       removeFileBestEffort(normalizedOutputPath),
       removeFileBestEffort(fingerprintedOutputPath),
       removeFileBestEffort(deduplicatedOutputPath),
+      removeFileBestEffort(databaseReadyOutputPath),
     ]);
 
     const results = await Promise.all(
@@ -316,10 +327,20 @@ export async function runScan(
         });
         await writeNormalizedFindings(normalizedOutputPath, normalized);
 
-        // Phase 2: Fingerprinting
-        const fingerprinted = normalized.map(fingerprintFinding);
+        // Phase 2: Fingerprinting (one shared ScanAstCache and scanRef per scan)
+        const resolvedScanRef =
+          typeof options?.scanRef === 'string' &&
+          options.scanRef.trim().length > 0
+            ? options.scanRef.trim()
+            : `scan-${randomUUID()}`;
+        const astCache = new ScanAstCache();
+        const fingerprinted = fingerprintFindings(normalized, {
+          repoRoot: targetPath,
+          scanRef: resolvedScanRef,
+          astCache,
+        });
 
-        // Immediately strip evidence (e.g. Gitleaks raw secrets) before persisting or deduplicating.
+        // Write strict evidence-stripped fingerprinted-findings.json for backward compatibility.
         const safeOutput: SafeFingerprintedFinding[] = fingerprinted.map(
           toSafeFingerprintedFinding
         );
@@ -330,9 +351,18 @@ export async function runScan(
           'utf8'
         );
 
-        // Phase 3: Repository-scoped deduplication
-        const deduplicated = deduplicateWithStats(safeOutput);
+        // Phase 3: Repository-scoped deduplication (uses safe fingerprinted findings so
+        // non-secret Semgrep/Trivy evidence survives while Gitleaks evidence remains sanitized)
+        const deduplicated = deduplicateWithStats(fingerprinted);
         await writeDeduplicatedFindings(deduplicatedOutputPath, deduplicated);
+
+        const databaseReadyOutput = buildDatabaseReadyOutput(deduplicated, {
+          repoId: scanRepoId,
+        });
+        await writeDatabaseReadyOutput(
+          databaseReadyOutputPath,
+          databaseReadyOutput
+        );
 
         deduplicationSummary = {
           totalInput: deduplicated.totalInput,
@@ -342,7 +372,7 @@ export async function runScan(
 
         savedPath = canonicalSavedPath;
 
-        // Phase 4: Database persistence (persists from deduplicated-findings.json before returning to CLI)
+        // Phase 4: Database persistence (persists deduplicated issues & occurrences before returning to CLI)
         if (!options?.skipDatabasePersistence) {
           try {
             persistenceSummary = await defaultPersistenceAdapter.persistFromDeduplicatedFile({
@@ -370,6 +400,7 @@ export async function runScan(
           removeFileBestEffort(normalizedOutputPath),
           removeFileBestEffort(fingerprintedOutputPath),
           removeFileBestEffort(deduplicatedOutputPath),
+          removeFileBestEffort(databaseReadyOutputPath),
         ]);
         deduplicationSummary = undefined;
 

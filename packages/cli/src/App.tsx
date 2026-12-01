@@ -14,6 +14,20 @@ import { parseCommand } from './commands/parser.js';
 import { CommandRegistry } from './commands/registry.js';
 import { registerDefaultCommands } from './commands/handlers.js';
 
+const WINDOWS_DRIVE_OR_UNC_RE = /^(?:[A-Za-z]:|\\\\)/;
+
+function resolveCliFrontendParent(resolvedPath: string): string {
+  // If running from inside cli_frontend and parent is the root project
+  if (
+    path.basename(resolvedPath).toLowerCase() === 'cli_frontend' &&
+    (fsSync.existsSync(path.resolve(resolvedPath, '..', '.git')) ||
+      fsSync.existsSync(path.resolve(resolvedPath, '..', 'package.json')))
+  ) {
+    return path.basename(path.resolve(resolvedPath, '..'));
+  }
+  return path.basename(resolvedPath) || '.';
+}
+
 export function resolveRepoName(targetPath?: string): string {
   if (typeof process !== 'undefined' && process.env?.RELEASESHIELD_REPO) {
     return process.env.RELEASESHIELD_REPO;
@@ -21,20 +35,22 @@ export function resolveRepoName(targetPath?: string): string {
 
   try {
     const cwd = typeof process !== 'undefined' && process.cwd ? process.cwd() : '.';
-    const target = targetPath && targetPath !== '.' ? targetPath : cwd;
-    const resolved = path.resolve(target);
+    const trimmed = typeof targetPath === 'string' ? targetPath.trim() : '';
 
-    // If running from inside cli_frontend and parent is the root project
-    if (
-      path.basename(resolved).toLowerCase() === 'cli_frontend' &&
-      (fsSync.existsSync(path.resolve(resolved, '..', '.git')) ||
-        fsSync.existsSync(path.resolve(resolved, '..', 'package.json')))
-    ) {
-      return path.basename(path.resolve(resolved, '..'));
+    if (!trimmed || trimmed === '.') {
+      return resolveCliFrontendParent(path.resolve(cwd));
     }
 
-    const base = path.basename(resolved);
-    return base || '.';
+    if (WINDOWS_DRIVE_OR_UNC_RE.test(trimmed)) {
+      const normalizedWin = path.win32.normalize(trimmed);
+      const base = path.win32.basename(normalizedWin);
+      return base || '.';
+    }
+
+    const normalizedTarget = trimmed.includes('\\')
+      ? trimmed.replace(/\\/g, '/')
+      : trimmed;
+    return resolveCliFrontendParent(path.resolve(cwd, normalizedTarget));
   } catch {
     return targetPath || '.';
   }

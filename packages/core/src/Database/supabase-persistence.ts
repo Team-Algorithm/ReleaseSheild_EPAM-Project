@@ -262,7 +262,11 @@ export class SupabasePersistenceAdapter implements PersistenceAdapter {
           end_column: toPositiveIntOrNull(occ.endColumn),
           severity: occ.severity,
           code_fingerprint: occ.codeFingerprint,
-          evidence: sanitizeEvidenceForDb(occ.scanner, occ.evidence),
+          evidence: sanitizeEvidenceForDb(occ.scanner, occ.evidence, {
+            ruleId: occ.ruleId,
+            filePath: occ.filePath,
+            normalizedTitle: issue.normalizedTitle,
+          }),
         }));
 
         const { error: occErr } = await client

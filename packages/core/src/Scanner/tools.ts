@@ -1,4 +1,5 @@
 import { spawn } from "child_process";
+import * as os from "os";
 import * as path from "path";
 import * as fsSync from "fs";
 import * as fs from "fs/promises";
@@ -148,8 +149,16 @@ export abstract class BaseToolRunner implements ToolRunner {
    * Executes the tool against the targetPath, saving SARIF output to outputPath.
    */
   async run(options: ToolRunOptions): Promise<ToolRunOutput> {
-    const startTime = Date.now();
     const args = this.buildArgs(options.targetPath, options.outputPath);
+    return this.executeWithArgs(args, options);
+  }
+
+  protected async executeWithArgs(
+    args: string[],
+    options: ToolRunOptions,
+    envOverrides?: NodeJS.ProcessEnv
+  ): Promise<ToolRunOutput> {
+    const startTime = Date.now();
 
     // Prevent old report from being mistaken for current run output
     await fs.rm(options.outputPath, { force: true });
@@ -163,6 +172,10 @@ export abstract class BaseToolRunner implements ToolRunner {
           )
         : args;
 
+    const env: NodeJS.ProcessEnv = envOverrides
+      ? { ...getAugmentedEnv(), ...envOverrides }
+      : getAugmentedEnv();
+
     return new Promise<ToolRunOutput>((resolve) => {
       let procError: string | undefined;
       let timedOut = false;
@@ -171,7 +184,7 @@ export abstract class BaseToolRunner implements ToolRunner {
       const proc = this.spawnFn(this.executable, spawnArgs, {
         shell: true,
         stdio: ["ignore", "pipe", "pipe"],
-        env: getAugmentedEnv(),
+        env,
       });
 
       if (options.timeoutMs && options.timeoutMs > 0) {
@@ -315,6 +328,9 @@ export abstract class BaseToolRunner implements ToolRunner {
   }
 }
 
+const TRIVY_DB_ERROR_RE =
+  /failed to download vulnerability DB|failed to download artifact.*trivy-db|OCI artifact error/i;
+
 /**
  * Runner for Trivy vulnerability & misconfiguration scanner.
  */
@@ -333,6 +349,49 @@ export class TrivyRunner extends BaseToolRunner {
       outputPath,
       targetPath,
     ];
+  }
+
+  /**
+   * Runs Trivy with an isolated empty `DOCKER_CONFIG` when none is configured so
+   * broken local Docker credential helpers (`docker-credential-desktop`) do not fail
+   * public Trivy DB pulls. Falls back once to `--skip-db-update` if DB download fails
+   * (e.g. offline mode with a cached DB).
+   */
+  async run(options: ToolRunOptions): Promise<ToolRunOutput> {
+    const args = this.buildArgs(options.targetPath, options.outputPath);
+    let tempDockerConfigDir: string | undefined;
+    let envOverrides: NodeJS.ProcessEnv | undefined;
+
+    if (!process.env.DOCKER_CONFIG) {
+      tempDockerConfigDir = await fs.mkdtemp(
+        path.join(os.tmpdir(), "rs-trivy-docker-")
+      );
+      envOverrides = { DOCKER_CONFIG: tempDockerConfigDir };
+    }
+
+    try {
+      const result = await this.executeWithArgs(args, options, envOverrides);
+      if (
+        result.status === "failed" &&
+        !options.abortSignal?.aborted &&
+        TRIVY_DB_ERROR_RE.test(result.error ?? "")
+      ) {
+        const skipDbArgs = ["fs", "--skip-db-update", ...args.slice(1)];
+        const fallback = await this.executeWithArgs(
+          skipDbArgs,
+          options,
+          envOverrides
+        );
+        if (fallback.status === "done") {
+          return fallback;
+        }
+      }
+      return result;
+    } finally {
+      if (tempDockerConfigDir) {
+        await fs.rm(tempDockerConfigDir, { recursive: true, force: true });
+      }
+    }
   }
 }
 

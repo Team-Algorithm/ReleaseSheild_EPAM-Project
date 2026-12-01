@@ -241,7 +241,7 @@ describe("Repository-scoped Deduplication (Phase 3)", () => {
       endColumn: 18,
       severity: "medium",
       codeFingerprint: "code-1",
-      evidence: { message: "msg 1", snippet: "code 1" },
+      evidence: { message: "rule-a detected in src/a.ts" },
     });
     expect(occ2).toEqual({
       scanner: "trivy",

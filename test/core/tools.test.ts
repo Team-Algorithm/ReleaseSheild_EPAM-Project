@@ -1,4 +1,6 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { EventEmitter } from "node:events";
+import * as fsSync from "node:fs";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import {
@@ -110,5 +112,74 @@ describe("Tool Runners Integration Layer", () => {
     expect(result.status).toBe("failed");
     expect(result.error).toBeDefined();
     expect(result.error).not.toBe("");
+  });
+
+  it("isolates DOCKER_CONFIG and falls back to --skip-db-update on Trivy DB download errors", async () => {
+    const runner = new TrivyRunner();
+    const outPath = path.join(tmpDir, "trivy-fallback.sarif");
+    const validSarif = JSON.stringify({
+      version: "2.1.0",
+      $schema:
+        "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json",
+      runs: [
+        {
+          tool: { driver: { name: "Trivy", rules: [] } },
+          results: [],
+        },
+      ],
+    });
+
+    const recordedCalls: { args: string[]; dockerConfig?: string }[] = [];
+    const origDockerConfig = process.env.DOCKER_CONFIG;
+    delete process.env.DOCKER_CONFIG;
+
+    try {
+      runner.spawnFn = vi.fn((_cmd: string, args: readonly string[], opts: { env?: NodeJS.ProcessEnv }) => {
+        recordedCalls.push({
+          args: [...args],
+          dockerConfig: opts.env?.DOCKER_CONFIG,
+        });
+
+        const proc = new EventEmitter() as EventEmitter & {
+          stdout: EventEmitter;
+          stderr: EventEmitter;
+          kill: () => void;
+        };
+        proc.stdout = new EventEmitter();
+        proc.stderr = new EventEmitter();
+        proc.kill = () => {};
+
+        queueMicrotask(() => {
+          if (recordedCalls.length === 1) {
+            proc.stderr.emit(
+              "data",
+              Buffer.from("FATAL run error: failed to download vulnerability DB")
+            );
+            proc.emit("close", 1);
+          } else {
+            fsSync.writeFileSync(outPath, validSarif, "utf-8");
+            proc.emit("close", 0);
+          }
+        });
+
+        return proc as unknown as ReturnType<typeof runner.spawnFn>;
+      }) as unknown as typeof runner.spawnFn;
+
+      const result = await runner.run({
+        targetPath: tmpDir,
+        outputPath: outPath,
+      });
+
+      expect(result.status).toBe("done");
+      expect(recordedCalls).toHaveLength(2);
+      expect(recordedCalls[0].args).not.toContain("--skip-db-update");
+      expect(recordedCalls[1].args).toContain("--skip-db-update");
+      expect(recordedCalls[0].dockerConfig).toBeTruthy();
+      expect(fsSync.existsSync(recordedCalls[0].dockerConfig!)).toBe(false);
+    } finally {
+      if (origDockerConfig !== undefined) {
+        process.env.DOCKER_CONFIG = origDockerConfig;
+      }
+    }
   });
 });

@@ -1,111 +1,155 @@
-import { createHash } from "node:crypto";
 import type { NormalizedFinding } from "../Normalization/normalize.js";
+import {
+  extractPackageName,
+  normalizeFingerprintValue,
+  sha256Json,
+} from "./canonicalize.js";
+import type {
+  FingerprintedFinding,
+  SafeFingerprintedFinding,
+} from "./types.js";
 
-function normalizeFingerprintValue(value: string): string {
-  return value
-    .trim()
-    .replace(/\\/g, "/")
-    .replace(/\/+/g, "/")
-    .toLowerCase();
-}
+export type { FingerprintedFinding, SafeFingerprintedFinding } from "./types.js";
 
-function createFingerprint(input: unknown[]): string {
-  return createHash("sha256")
-    .update(JSON.stringify(input), "utf8")
-    .digest("hex");
-}
-
-function extractPackageName(
-  finding: NormalizedFinding
-): string | undefined {
-  if (finding.scanner !== "trivy") {
-    return undefined;
-  }
-
-  const match = finding.evidence.message.match(
-    /^Package:\s*([^\r\n]+)/im
-  );
-
-  return match?.[1]
-    ? normalizeFingerprintValue(match[1])
-    : undefined;
-}
-
+/**
+ * Generates a deterministic code-level SHA-256 fingerprint (Schema "rs-code-v1").
+ * Explicitly discards raw SARIF partialFingerprints / commit SHAs.
+ */
 export function generateCodeFingerprint(
   finding: NormalizedFinding
-): string | undefined {
-  const filePath = normalizeFingerprintValue(finding.filePath);
+): string | null {
+  const normalizedFilePath = normalizeFingerprintValue(finding.filePath);
 
-  if (!filePath || filePath === "unknown") {
-    return undefined;
+  if (!normalizedFilePath || normalizedFilePath === "unknown") {
+    return null;
   }
 
-  // Trivy package-based identity.
-  const packageName = extractPackageName(finding);
+  if (finding.scanner === "trivy") {
+    const normalizedPackageName = extractPackageName(finding.evidence?.message);
+    if (normalizedPackageName) {
+      return sha256Json([
+        "rs-code-v1",
+        "package",
+        normalizedFilePath,
+        normalizedPackageName,
+      ]);
+    }
 
-  if (packageName) {
-    return createFingerprint([
+    // Fallback for Trivy IaC / Dockerfile / config findings where Package: is absent.
+    const normalizedNormalizedTitle = normalizeFingerprintValue(
+      finding.normalizedTitle || finding.title
+    );
+    return sha256Json([
       "rs-code-v1",
-      "package",
-      filePath,
-      packageName,
+      "iac-resource",
+      normalizedFilePath,
+      normalizedNormalizedTitle,
     ]);
   }
 
-  // No verified safe code identity for Gitleaks or Semgrep yet.
-  return undefined;
+  // Explicitly discard raw SARIF partialFingerprints / commit SHAs for Semgrep & Gitleaks.
+  return null;
 }
 
+/**
+ * Generates a deterministic issue-level SHA-256 fingerprint (Schema "rs-issue-v1")
+ * that survives routine line shifts and never hashes raw secrets or commit metadata.
+ */
 export function generateIssueFingerprint(
-  finding: NormalizedFinding
+  finding: NormalizedFinding,
+  codeFingerprint?: string | null
 ): string {
-  const codeFingerprint = generateCodeFingerprint(finding);
-  const ruleId = finding.ruleId?.trim();
+  const resolvedCodeFingerprint =
+    codeFingerprint === undefined
+      ? generateCodeFingerprint(finding)
+      : codeFingerprint;
 
-  const canonicalRuleId =
-    ruleId && ruleId.toLowerCase() !== "unknown-rule"
-      ? ruleId.toUpperCase()
-      : "unknown-rule";
+  const trimmedRuleId = finding.ruleId?.trim() ?? "";
+  const hasKnownRule =
+    trimmedRuleId.length > 0 && trimmedRuleId.toLowerCase() !== "unknown-rule";
+  const canonicalRuleId = hasKnownRule
+    ? trimmedRuleId.toUpperCase()
+    : "UNKNOWN-RULE";
 
-  // Gitleaks: never use secret, snippet, commit metadata or line numbers.
-  if (finding.scanner === "gitleaks") {
-    return createFingerprint([
+  const normalizedFilePath = normalizeFingerprintValue(finding.filePath);
+  const normalizedNormalizedTitle = normalizeFingerprintValue(
+    finding.normalizedTitle || finding.title
+  );
+
+  if (finding.scanner === "trivy") {
+    return sha256Json([
       "rs-issue-v1",
-      finding.scanner,
+      "trivy",
       canonicalRuleId,
-      normalizeFingerprintValue(finding.filePath),
-      normalizeFingerprintValue(finding.normalizedTitle),
+      resolvedCodeFingerprint,
+      !hasKnownRule ? normalizedNormalizedTitle : null,
     ]);
   }
 
-  // Semgrep: use safe normalized metadata when code identity is unavailable.
   if (finding.scanner === "semgrep") {
-    return createFingerprint([
+    return sha256Json([
       "rs-issue-v1",
-      finding.scanner,
+      "semgrep",
       canonicalRuleId,
-      normalizeFingerprintValue(finding.filePath),
-      normalizeFingerprintValue(finding.normalizedTitle),
+      normalizedFilePath,
+      normalizedNormalizedTitle,
     ]);
   }
 
-  return createFingerprint([
+  if (finding.scanner === "gitleaks") {
+    return sha256Json([
+      "rs-issue-v1",
+      "gitleaks",
+      canonicalRuleId,
+      normalizedFilePath,
+      normalizedNormalizedTitle,
+    ]);
+  }
+
+  return sha256Json([
     "rs-issue-v1",
     finding.scanner,
     canonicalRuleId,
-    codeFingerprint ?? null,
-    canonicalRuleId === "unknown-rule"
-      ? normalizeFingerprintValue(finding.normalizedTitle)
-      : null,
+    normalizedFilePath,
+    normalizedNormalizedTitle,
   ]);
 }
 
-export function fingerprintFinding(finding: NormalizedFinding) {
+/**
+ * Strips raw evidence (including potential secrets) while preserving location coordinates
+ * required by Phase 3 Deduplication and Database occurrence persistence.
+ */
+export function toSafeFingerprintedFinding(
+  finding: FingerprintedFinding
+): SafeFingerprintedFinding {
+  return {
+    repoId: finding.repoId,
+    scanner: finding.scanner,
+    ruleId: finding.ruleId,
+    title: finding.title,
+    normalizedTitle: finding.normalizedTitle,
+    severity: finding.severity,
+    filePath: finding.filePath,
+    startLine: finding.startLine,
+    endLine: finding.endLine,
+    startColumn: finding.startColumn,
+    endColumn: finding.endColumn,
+    codeFingerprint: finding.codeFingerprint,
+    issueFingerprint: finding.issueFingerprint,
+  };
+}
+
+/**
+ * Enriches a normalized finding with deterministic codeFingerprint and issueFingerprint values.
+ */
+export function fingerprintFinding(
+  finding: NormalizedFinding
+): FingerprintedFinding {
   const codeFingerprint = generateCodeFingerprint(finding);
 
   return {
     ...finding,
-    codeFingerprint: codeFingerprint ?? null,
-    issueFingerprint: generateIssueFingerprint(finding),
+    codeFingerprint,
+    issueFingerprint: generateIssueFingerprint(finding, codeFingerprint),
   };
 }

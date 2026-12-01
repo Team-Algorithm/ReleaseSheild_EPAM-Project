@@ -31,7 +31,7 @@ describe("Fingerprinting with real SARIF fixtures", () => {
     expect(gitleaksFindings.length).toBeGreaterThan(0);
 
     for (const finding of gitleaksFindings) {
-      expect(generateCodeFingerprint(finding)).toBeUndefined();
+      expect(generateCodeFingerprint(finding)).toBeNull();
       expect(generateIssueFingerprint(finding)).toMatch(/^[a-f0-9]{64}$/);
     }
   });

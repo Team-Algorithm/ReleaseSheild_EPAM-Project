@@ -15,7 +15,11 @@ import {
   normalizeSarif,
   writeNormalizedFindings,
 } from './Normalization/normalize.js';
-import { fingerprintFinding } from './Fingerprinting/fingerprint.js';
+import {
+  fingerprintFinding,
+  toSafeFingerprintedFinding,
+  type SafeFingerprintedFinding,
+} from './Fingerprinting/fingerprint.js';
 import {
   deduplicateWithStats,
   writeDeduplicatedFindings,
@@ -315,22 +319,10 @@ export async function runScan(
         // Phase 2: Fingerprinting
         const fingerprinted = normalized.map(fingerprintFinding);
 
-        // Exclude evidence because Gitleaks evidence may contain secrets.
-        const safeOutput = fingerprinted.map((finding) => ({
-          repoId: finding.repoId,
-          scanner: finding.scanner,
-          ruleId: finding.ruleId,
-          title: finding.title,
-          normalizedTitle: finding.normalizedTitle,
-          severity: finding.severity,
-          filePath: finding.filePath,
-          startLine: finding.startLine,
-          endLine: finding.endLine,
-          startColumn: finding.startColumn,
-          endColumn: finding.endColumn,
-          codeFingerprint: finding.codeFingerprint,
-          issueFingerprint: finding.issueFingerprint,
-        }));
+        // Immediately strip evidence (e.g. Gitleaks raw secrets) before persisting or deduplicating.
+        const safeOutput: SafeFingerprintedFinding[] = fingerprinted.map(
+          toSafeFingerprintedFinding
+        );
 
         await fs.writeFile(
           fingerprintedOutputPath,

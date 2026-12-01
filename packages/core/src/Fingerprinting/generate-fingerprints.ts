@@ -1,7 +1,10 @@
 import path from "node:path";
 import { readFile, writeFile } from "node:fs/promises";
 import type { NormalizedFinding } from "../Normalization/normalize.js";
-import { fingerprintFinding } from "./fingerprint.js";
+import {
+  fingerprintFinding,
+  toSafeFingerprintedFinding,
+} from "./fingerprint.js";
 
 async function main() {
   const resultsDir = path.resolve("packages/core/results");
@@ -33,21 +36,7 @@ async function main() {
   const fingerprinted = allFindings.map(fingerprintFinding);
 
   // Exclude evidence because Gitleaks evidence may contain secrets.
-  const safeOutput = fingerprinted.map((finding) => ({
-    repoId: finding.repoId,
-    scanner: finding.scanner,
-    ruleId: finding.ruleId,
-    title: finding.title,
-    normalizedTitle: finding.normalizedTitle,
-    severity: finding.severity,
-    filePath: finding.filePath,
-    startLine: finding.startLine,
-    endLine: finding.endLine,
-    startColumn: finding.startColumn,
-    endColumn: finding.endColumn,
-    codeFingerprint: finding.codeFingerprint,
-    issueFingerprint: finding.issueFingerprint,
-  }));
+  const safeOutput = fingerprinted.map(toSafeFingerprintedFinding);
 
   const outputPath = path.join(
     resultsDir,

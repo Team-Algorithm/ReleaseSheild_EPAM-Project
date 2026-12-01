@@ -10,7 +10,14 @@ export * from "./Scanner/gitleaks.js";
 export * from "./findings.js";
 export * from "./scan.js";
 export * from "./Normalization/normalize.js";
-export * from "./Fingerprinting/fingerprint.js";
+export * from "./Fingerprinting/canonicalize.js";
+export {
+  fingerprintFinding,
+  generateCodeFingerprint,
+  generateIssueFingerprint,
+  toSafeFingerprintedFinding,
+  type SafeFingerprintedFinding,
+} from "./Fingerprinting/fingerprint.js";
 export * from "./Deduplication/deduplicate.js";
 export * from "./Database/types.js";
 export * from "./Database/evidence-sanitizer.js";

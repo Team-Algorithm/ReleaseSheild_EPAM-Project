@@ -12,6 +12,7 @@ import {
   stripUnusedSarifData,
   buildSummary,
 } from './sarif/index.js';
+import { runToolResultDeduplication } from './tool_result_deduplication/index.js';
 
 import type {
   ToolName,
@@ -191,6 +192,7 @@ export async function runScan(
 
     // Collect and validate the actual SARIF reports produced by successful scanners.
     const sarifLogs = [];
+    const toolSarifLogs: Partial<Record<ToolName, Awaited<ReturnType<typeof readSarifFile>>>> = {};
 
     for (const result of results) {
       if (result.status === 'failed') {
@@ -206,6 +208,7 @@ export async function runScan(
         const rawSarifLog = await readSarifFile(reportPath);
         const sarifLog = stripUnusedSarifData(rawSarifLog);
         sarifLogs.push(sarifLog);
+        toolSarifLogs[result.tool] = sarifLog;
       } catch (err) {
         const failedResult = results.find(
           (item) => item.tool === result.tool
@@ -225,6 +228,9 @@ export async function runScan(
       try {
         const merged = mergeSarif(sarifLogs);
         await writeSarifFile(finalOutputPath, merged);
+        await runToolResultDeduplication(toolSarifLogs, {
+          repoName: path.basename(targetPath),
+        });
         savedPath = canonicalSavedPath;
       } catch (mergeError) {
         // If merging or writing fails, report error clearly and do not represent overall scan as fully successful

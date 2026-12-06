@@ -28,4 +28,10 @@ packages/core/results/*.tmp
 packages/core/results/*.sarif.tmp
 !packages/core/results/.gitkeep
 
+# Dynamic deduplication pipeline runtime outputs
+**/partially_deduplicated_result.json
+**/tool_level_deduplicated_result.json
+**/normalized_deduplicated_result.json
+**/deduplicated_unique_issue_and_occurrences.json
+
 

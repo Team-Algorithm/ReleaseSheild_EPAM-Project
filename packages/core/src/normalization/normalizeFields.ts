@@ -1,6 +1,7 @@
 import * as fsSync from "node:fs";
 import * as path from "node:path";
 import type { Severity, ToolName } from "../types.js";
+import { resolveCoreSrcDir } from "../resolveSrcDir.js";
 import { buildOccurrenceFingerprint } from "../tool_level_deduplication/deduplicateTool.js";
 import type {
   DeduplicatedIssue,
@@ -17,7 +18,10 @@ interface RuleNormalizationConfig {
   patternRules: Array<{ pattern: string; normalizedId: string }>;
 }
 
-const CONFIG_PATH = new URL("./rule-normalization.json", import.meta.url);
+const CONFIG_PATH = path.join(
+  resolveCoreSrcDir(import.meta.url),
+  "rule-normalization.json"
+);
 let cachedConfig: RuleNormalizationConfig | undefined;
 
 function loadNormalizationConfig(): RuleNormalizationConfig {

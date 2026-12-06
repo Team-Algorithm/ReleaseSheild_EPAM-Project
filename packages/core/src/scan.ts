@@ -14,6 +14,7 @@ import {
 } from './sarif/index.js';
 import { runToolResultDeduplication } from './tool_level_deduplication/index.js';
 import { runNormalization } from './normalization/index.js';
+import { runCrossToolDeduplication } from './cross_tool_deduplication/index.js';
 
 import type {
   ToolName,
@@ -232,7 +233,11 @@ export async function runScan(
         const toolLevelOutput = await runToolResultDeduplication(toolSarifLogs, {
           repoName: path.basename(targetPath),
         });
-        await runNormalization(toolLevelOutput, {
+        const normalizedOutput = await runNormalization(toolLevelOutput, {
+          repoName: path.basename(targetPath),
+          targetPath,
+        });
+        await runCrossToolDeduplication(normalizedOutput, {
           repoName: path.basename(targetPath),
           targetPath,
         });

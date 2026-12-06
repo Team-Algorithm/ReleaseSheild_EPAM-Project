@@ -1,11 +1,11 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { fileURLToPath } from "node:url";
+import { resolveCoreSrcDir } from "../resolveSrcDir.js";
 import type { ToolLevelDeduplicatedOutput } from "../tool_level_deduplication/types.js";
 import { normalizeIssue } from "./normalizeFields.js";
 import type { NormalizedDeduplicatedOutput, NormalizedIssue } from "./types.js";
 
-const DEFAULT_BASE_DIR = fileURLToPath(new URL(".", import.meta.url));
+const DEFAULT_BASE_DIR = resolveCoreSrcDir(import.meta.url);
 
 export type {
   NormalizedSeverity,

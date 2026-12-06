@@ -1,12 +1,12 @@
-import { fileURLToPath } from "node:url";
 import * as path from "node:path";
 import type { SarifLog } from "../../types.js";
+import { resolveCoreSrcDir } from "../../resolveSrcDir.js";
 import { deduplicateToolSarif, type DeduplicateToolOptions } from "../deduplicateTool.js";
 import type { ToolDeduplicationResult } from "../types.js";
 import { generateTrivyFingerprint } from "./fingerprint_generator.js";
 
 const DEFAULT_OUTPUT_PATH = path.join(
-  fileURLToPath(new URL(".", import.meta.url)),
+  resolveCoreSrcDir(import.meta.url),
   "partially_deduplicated_result.json"
 );
 

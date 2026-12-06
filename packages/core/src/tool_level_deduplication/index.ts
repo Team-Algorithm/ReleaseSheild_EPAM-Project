@@ -1,7 +1,7 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { fileURLToPath } from "node:url";
 import type { SarifLog, ToolName } from "../types.js";
+import { resolveCoreSrcDir } from "../resolveSrcDir.js";
 import { deduplicateTrivyResults } from "./trivy/index.js";
 import { deduplicateSemgrepResults } from "./semgrep/index.js";
 import { deduplicateGitleaksResults } from "./gitleaks/index.js";
@@ -11,7 +11,7 @@ import type {
   ToolLevelDeduplicatedOutput,
 } from "./types.js";
 
-const DEFAULT_BASE_DIR = fileURLToPath(new URL(".", import.meta.url));
+const DEFAULT_BASE_DIR = resolveCoreSrcDir(import.meta.url);
 
 export type {
   FindingStatus,

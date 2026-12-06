@@ -10,7 +10,7 @@ import type {
   ToolRunOutput,
   SeverityCounts,
 } from "../types.js";
-import { readSarifFile, countFindings } from "../sarif/index.js";
+import { readSarifFile, writeSarifFile, stripUnusedSarifData, countFindings } from "../sarif/index.js";
 
 /**
  * Builds an augmented environment for scanner subprocesses.
@@ -214,7 +214,9 @@ export abstract class BaseToolRunner implements ToolRunner {
 
         // Try reading and validating output SARIF file
         try {
-          const sarifLog = await readSarifFile(options.outputPath);
+          const rawSarifLog = await readSarifFile(options.outputPath);
+          const sarifLog = stripUnusedSarifData(rawSarifLog);
+          await writeSarifFile(options.outputPath, sarifLog);
           const counts: SeverityCounts = countFindings(sarifLog);
           const hasIssues =
             counts.high > 0 || counts.medium > 0 || counts.low > 0;

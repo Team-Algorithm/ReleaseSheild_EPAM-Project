@@ -9,6 +9,7 @@ import {
   readSarifFile,
   mergeSarif,
   writeSarifFile,
+  stripUnusedSarifData,
   buildSummary,
 } from './sarif/index.js';
 
@@ -202,7 +203,8 @@ export async function runScan(
       );
 
       try {
-        const sarifLog = await readSarifFile(reportPath);
+        const rawSarifLog = await readSarifFile(reportPath);
+        const sarifLog = stripUnusedSarifData(rawSarifLog);
         sarifLogs.push(sarifLog);
       } catch (err) {
         const failedResult = results.find(

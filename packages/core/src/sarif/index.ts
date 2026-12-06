@@ -28,3 +28,7 @@ export {
   SarifMergeError,
 } from "./merger.js";
 
+export {
+  stripUnusedSarifData,
+} from "./stripper.js";
+

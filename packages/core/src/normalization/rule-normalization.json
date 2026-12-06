@@ -1,0 +1,70 @@
+{
+  "exactRules": {
+    "gitleaks": {
+      "generic-api-key": "SECRET_GENERIC_API_KEY",
+      "aws-access-token": "SECRET_AWS_ACCESS_KEY",
+      "aws-secret-key": "SECRET_AWS_SECRET_KEY",
+      "github-pat": "SECRET_GITHUB_TOKEN",
+      "github-oauth": "SECRET_GITHUB_TOKEN",
+      "github-app-token": "SECRET_GITHUB_TOKEN",
+      "private-key": "SECRET_PRIVATE_KEY",
+      "jwt": "SECRET_JWT_TOKEN",
+      "slack-access-token": "SECRET_SLACK_TOKEN",
+      "stripe-access-token": "SECRET_STRIPE_KEY"
+    },
+    "semgrep": {
+      "generic.secrets.security.detected-private-key.detected-private-key": "SECRET_PRIVATE_KEY",
+      "generic.secrets.security.detected-generic-secret.detected-generic-secret": "SECRET_GENERIC_API_KEY",
+      "generic.secrets.security.detected-aws-access-key-id.detected-aws-access-key-id": "SECRET_AWS_ACCESS_KEY",
+      "generic.secrets.security.detected-github-token.detected-github-token": "SECRET_GITHUB_TOKEN",
+      "generic.secrets.security.detected-jwt-token.detected-jwt-token": "SECRET_JWT_TOKEN",
+      "generic.secrets.security.detected-bcrypt-hash.detected-bcrypt-hash": "SECRET_PASSWORD_HASH",
+      "javascript.browser.security.eval-detected.eval-detected": "CWE-95_EVAL_INJECTION",
+      "javascript.lang.security.audit.code-string-concat.code-string-concat": "CWE-95_CODE_STRING_CONCAT",
+      "javascript.express.security.audit.express-open-redirect.express-open-redirect": "CWE-601_OPEN_REDIRECT",
+      "problem-based-packs.insecure-transport.js-node.using-http-server.using-http-server": "CWE-319_INSECURE_HTTP_SERVER",
+      "html.security.plaintext-http-link.plaintext-http-link": "CWE-319_PLAINTEXT_HTTP_LINK"
+    },
+    "trivy": {
+      "generic-api-key": "SECRET_GENERIC_API_KEY",
+      "aws-access-key-id": "SECRET_AWS_ACCESS_KEY",
+      "aws-secret-access-key": "SECRET_AWS_SECRET_KEY",
+      "github-pat": "SECRET_GITHUB_TOKEN",
+      "private-key": "SECRET_PRIVATE_KEY"
+    }
+  },
+  "patternRules": [
+    {
+      "pattern": "private[-_.]key",
+      "normalizedId": "SECRET_PRIVATE_KEY"
+    },
+    {
+      "pattern": "(generic[-_.]api[-_.]key|api[-_.]key|hardcoded[-_.]secret)",
+      "normalizedId": "SECRET_GENERIC_API_KEY"
+    },
+    {
+      "pattern": "aws[-_.]access",
+      "normalizedId": "SECRET_AWS_ACCESS_KEY"
+    },
+    {
+      "pattern": "sql[-_.]injection|sqli",
+      "normalizedId": "CWE-89_SQL_INJECTION"
+    },
+    {
+      "pattern": "xss|cross[-_.]site[-_.]scripting",
+      "normalizedId": "CWE-79_XSS"
+    },
+    {
+      "pattern": "open[-_.]redirect",
+      "normalizedId": "CWE-601_OPEN_REDIRECT"
+    },
+    {
+      "pattern": "command[-_.]injection|exec[-_.]detected",
+      "normalizedId": "CWE-78_COMMAND_INJECTION"
+    },
+    {
+      "pattern": "path[-_.]traversal",
+      "normalizedId": "CWE-22_PATH_TRAVERSAL"
+    }
+  ]
+}

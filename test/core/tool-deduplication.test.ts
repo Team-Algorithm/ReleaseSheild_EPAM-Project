@@ -1,10 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
-import { runToolResultDeduplication } from "../../packages/core/src/tool_result_deduplication/index.js";
+import { runToolResultDeduplication } from "../../packages/core/src/tool_level_deduplication/index.js";
 import type { SarifLog } from "../../packages/core/src/types.js";
 
-describe("Stage 2: tool_result_deduplication", () => {
+describe("Stage 2: tool_level_deduplication", () => {
   const tmpDir = path.join(process.cwd(), ".tmp-test-dedup-stage2");
 
   beforeEach(async () => {

@@ -12,7 +12,8 @@ import {
   stripUnusedSarifData,
   buildSummary,
 } from './sarif/index.js';
-import { runToolResultDeduplication } from './tool_result_deduplication/index.js';
+import { runToolResultDeduplication } from './tool_level_deduplication/index.js';
+import { runNormalization } from './normalization/index.js';
 
 import type {
   ToolName,
@@ -228,8 +229,12 @@ export async function runScan(
       try {
         const merged = mergeSarif(sarifLogs);
         await writeSarifFile(finalOutputPath, merged);
-        await runToolResultDeduplication(toolSarifLogs, {
+        const toolLevelOutput = await runToolResultDeduplication(toolSarifLogs, {
           repoName: path.basename(targetPath),
+        });
+        await runNormalization(toolLevelOutput, {
+          repoName: path.basename(targetPath),
+          targetPath,
         });
         savedPath = canonicalSavedPath;
       } catch (mergeError) {

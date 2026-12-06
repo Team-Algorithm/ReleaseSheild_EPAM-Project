@@ -9,4 +9,5 @@ export * from "./Scanner/trivy.js";
 export * from "./Scanner/gitleaks.js";
 export * from "./findings.js";
 export * from "./scan.js";
-export * from "./tool_result_deduplication/index.js";
+export * from "./tool_level_deduplication/index.js";
+export * from "./normalization/index.js";

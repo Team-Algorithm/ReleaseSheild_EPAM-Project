@@ -5,8 +5,8 @@
 CREATE TABLE IF NOT EXISTS security.remediation_jobs (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   issue_id UUID NOT NULL REFERENCES security.issues(id) ON DELETE CASCADE,
-  repository_id UUID NOT NULL REFERENCES security.repositories(id) ON DELETE CASCADE,
-  requested_by UUID REFERENCES security.users(id) ON DELETE SET NULL,
+  repository_id UUID NOT NULL REFERENCES repository_management.repositories(id) ON DELETE CASCADE,
+  requested_by UUID REFERENCES identity.users(id) ON DELETE SET NULL,
   idempotency_key TEXT NOT NULL UNIQUE,
   status TEXT NOT NULL CHECK (status IN ('queued', 'running', 'completed', 'failed', 'cancelled')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),

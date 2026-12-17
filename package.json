@@ -12,7 +12,8 @@
     "typecheck": "tsc --build",
     "build": "tsc --build",
     "test": "vitest run",
-    "test:redactor": "tsx packages/core/src/Remediation/dry-run-redactor.ts"
+    "test:redactor": "tsx packages/core/src/Remediation/dry-run-redactor.ts",
+    "test:prompt": "tsx packages/core/src/Remediation/dry-run-prompt.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.5",

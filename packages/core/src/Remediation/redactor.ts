@@ -1,12 +1,22 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import type { RedactedPromptContext, ToolName } from "../types.js";
+import {
+  RedactionBlockedError,
+  type IssueRecord,
+  type RedactedPromptContext,
+  type ToolName,
+} from "../types.js";
+
+export { RedactionBlockedError };
 
 export const GITLEAKS_BLOCK_REASON =
   "Gitleaks secret findings must be rotated locally and are blocked from LLM calls.";
+export const GITLEAKS_HARD_BLOCK_MESSAGE =
+  "Gitleaks secret findings cannot be sent to an LLM. Rotate/revoke the secret manually.";
 
 export const DEFAULT_WINDOW_PADDING = 15;
 export const HIGH_ENTROPY_MIN_LENGTH = 20;
+export const ISSUE_ENTROPY_MIN_LENGTH = 16;
 export const HIGH_ENTROPY_THRESHOLD = 4.5;
 
 export interface RedactorOccurrenceShape {
@@ -81,9 +91,21 @@ const REGEX_REDACTION_RULES: RedactionRule[] = [
     replace: () => "[REDACTED_DB_URI]",
   },
   {
+    type: "internal_url",
+    pattern:
+      /https?:\/\/(?:(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}|localhost|127\.0\.0\.1)|[A-Za-z0-9.-]+\.(?:internal|local|corp|lan|intranet))(?::\d+)?(?:\/[^\s"'`]*)?/gi,
+    replace: () => "[REDACTED_INTERNAL_URL]",
+  },
+  {
     type: "email",
     pattern: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g,
     replace: () => "[REDACTED_EMAIL]",
+  },
+  {
+    type: "phone",
+    pattern:
+      /(?:\+\d{1,3}[-.\s])?(?:\(\d{3}\)[-.\s]?|\d{3}[-.\s])\d{3}[-.\s]\d{4}\b|\+\d{1,3}[-.\s]\d{5}[-.\s]\d{5}\b/g,
+    replace: () => "[REDACTED_PHONE]",
   },
 ];
 
@@ -143,14 +165,28 @@ function shouldSkipEntropyCheck(value: string): boolean {
   return false;
 }
 
+export interface RedactTextOptions {
+  minEntropyLength?: number;
+  entropyThreshold?: number;
+  highEntropyPlaceholder?: string;
+}
+
 /**
  * Applies deterministic regex secret/PII scrubbing followed by a Shannon entropy
- * sweep on remaining quoted literals of length >= 20.
+ * sweep on remaining quoted literals.
  */
-export function redactText(input: string): RedactionResult {
+export function redactText(
+  input: string,
+  options: RedactTextOptions = {}
+): RedactionResult {
   if (typeof input !== "string" || input.length === 0) {
     return { redactedText: input ?? "", redactionsApplied: [] };
   }
+
+  const minEntropyLength = options.minEntropyLength ?? HIGH_ENTROPY_MIN_LENGTH;
+  const entropyThreshold = options.entropyThreshold ?? HIGH_ENTROPY_THRESHOLD;
+  const highEntropyPlaceholder =
+    options.highEntropyPlaceholder ?? "[REDACTED_HIGH_ENTROPY]";
 
   let current = input;
   const counts = new Map<string, number>();
@@ -174,13 +210,13 @@ export function redactText(input: string): RedactionResult {
     const quote = fullLiteral[0];
     const inner = fullLiteral.slice(1, -1);
 
-    if (inner.length < HIGH_ENTROPY_MIN_LENGTH || shouldSkipEntropyCheck(inner)) {
+    if (inner.length < minEntropyLength || shouldSkipEntropyCheck(inner)) {
       return fullLiteral;
     }
 
-    if (calculateEntropy(inner) >= HIGH_ENTROPY_THRESHOLD) {
+    if (calculateEntropy(inner) > entropyThreshold) {
       highEntropyCount++;
-      return `${quote}[REDACTED_HIGH_ENTROPY]${quote}`;
+      return `${quote}${highEntropyPlaceholder}${quote}`;
     }
 
     return fullLiteral;
@@ -228,10 +264,57 @@ function toPositiveIntOrNull(value: unknown): number | null {
     : null;
 }
 
-function resolvePrimaryFields(issue: RedactorIssueInput) {
+function detectLanguage(filePath: string): string {
+  const base = path.basename(filePath).toLowerCase();
+  if (base === "dockerfile" || base.startsWith("dockerfile.")) {
+    return "dockerfile";
+  }
+  const ext = path.extname(base);
+  switch (ext) {
+    case ".ts":
+    case ".tsx":
+      return "typescript";
+    case ".js":
+    case ".jsx":
+    case ".mjs":
+    case ".cjs":
+      return "javascript";
+    case ".py":
+      return "python";
+    case ".go":
+      return "go";
+    case ".java":
+      return "java";
+    case ".rb":
+      return "ruby";
+    case ".php":
+      return "php";
+    case ".cs":
+      return "csharp";
+    case ".rs":
+      return "rust";
+    case ".yml":
+    case ".yaml":
+      return "yaml";
+    case ".json":
+      return "json";
+    case ".tf":
+      return "hcl";
+    case ".sql":
+      return "sql";
+    default:
+      return "text";
+  }
+}
+
+function resolvePrimaryFields(issue: IssueRecord) {
   const occ = issue.occurrences?.[0];
   const scanner = resolveScanner(issue);
-  const ruleId = issue.ruleId ?? issue.rule_id ?? occ?.ruleId ?? occ?.rule_id ?? null;
+  const rawRuleId = issue.ruleId ?? issue.rule_id ?? occ?.ruleId ?? occ?.rule_id ?? null;
+  const ruleId =
+    typeof rawRuleId === "string" && rawRuleId.trim().length > 0
+      ? rawRuleId.trim()
+      : "unknown-rule";
   const filePathRaw =
     issue.filePath ?? issue.file_path ?? occ?.filePath ?? occ?.file_path ?? "";
   const filePath = typeof filePathRaw === "string" ? filePathRaw.trim() : "";
@@ -241,15 +324,88 @@ function resolvePrimaryFields(issue: RedactorIssueInput) {
   const endLine = toPositiveIntOrNull(
     issue.endLine ?? issue.end_line ?? occ?.endLine ?? occ?.end_line
   );
+  const rawMessage =
+    issue.message ??
+    occ?.message ??
+    occ?.evidence?.message ??
+    issue.evidence?.message ??
+    issue.title ??
+    "";
+  const message =
+    typeof rawMessage === "string" && rawMessage.trim().length > 0
+      ? rawMessage.trim()
+      : `Security finding reported by ${scanner} (${ruleId})`;
 
   return {
     issueId: resolveIssueId(issue),
     scanner,
-    ruleId: typeof ruleId === "string" && ruleId.trim().length > 0 ? ruleId.trim() : null,
+    ruleId,
     filePath,
     startLine,
     endLine,
+    message,
+    language: detectLanguage(filePath),
   };
+}
+
+function computeWindowBounds(
+  totalLines: number,
+  startLine: number,
+  endLine: number,
+  padding: number = DEFAULT_WINDOW_PADDING
+): { targetLine: number; windowStartLine: number; windowEndLine: number } {
+  const safePadding =
+    Number.isFinite(padding) && padding >= 0
+      ? Math.floor(padding)
+      : DEFAULT_WINDOW_PADDING;
+
+  const rawStart = Number.isFinite(startLine) ? Math.floor(startLine) : 1;
+  const rawEnd = Number.isFinite(endLine) ? Math.floor(endLine) : rawStart;
+
+  const normalizedStart = Math.min(rawStart, rawEnd);
+  const normalizedEnd = Math.max(rawStart, rawEnd);
+
+  const clampedStart = Math.max(1, Math.min(totalLines, normalizedStart));
+  const clampedEnd = Math.max(clampedStart, Math.min(totalLines, normalizedEnd));
+
+  return {
+    targetLine: clampedStart,
+    windowStartLine: Math.max(1, clampedStart - safePadding),
+    windowEndLine: Math.min(totalLines, clampedEnd + safePadding),
+  };
+}
+
+function extractTopImportsOutsideWindow(
+  lines: string[],
+  windowStartLine: number,
+  windowEndLine: number
+): string | undefined {
+  const importPattern =
+    /^\s*(?:import\s+|export\s+.*\s+from\s+|from\s+\S+\s+import\s+|const\s+.*=\s*require\(|let\s+.*=\s*require\(|var\s+.*=\s*require\(|require\(|package\s+\S+|using\s+\S+)/;
+
+  const collected: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const lineNum = i + 1;
+    if (lineNum >= windowStartLine && lineNum <= windowEndLine) {
+      continue;
+    }
+    const line = lines[i];
+    if (importPattern.test(line)) {
+      collected.push(`${lineNum} | ${line}`);
+    }
+    if (collected.length >= 20) {
+      break;
+    }
+  }
+
+  if (collected.length === 0) {
+    return undefined;
+  }
+
+  return redactText(collected.join("\n"), {
+    minEntropyLength: ISSUE_ENTROPY_MIN_LENGTH,
+    highEntropyPlaceholder: "[REDACTED_HIGH_ENTROPY_SECRET]",
+  }).redactedText;
 }
 
 /**
@@ -326,7 +482,7 @@ function resolveSafeRepoFilePath(repoRoot: string, filePath: string): string {
 
 /**
  * Builds a bounded, secret-scrubbed prompt context from a deduplicated finding or
- * security.issues record. Immediately blocks all Gitleaks secret findings from LLM calls.
+ * security.issues record. Marks Gitleaks findings as blocked without reading disk.
  */
 export async function buildRedactedContext(
   issue: RedactorIssueInput,
@@ -336,15 +492,28 @@ export async function buildRedactedContext(
     throw new TypeError("Invalid issue input: expected an object.");
   }
 
-  const { issueId, scanner, ruleId, filePath, startLine, endLine } =
-    resolvePrimaryFields(issue);
+  const {
+    issueId,
+    scanner,
+    ruleId,
+    filePath,
+    startLine,
+    endLine,
+    message,
+    language,
+  } = resolvePrimaryFields(issue);
 
   if (scanner === "gitleaks") {
     return {
       issueId,
       scanner,
+      language,
       ruleId,
+      message,
       filePath,
+      targetLine: startLine ?? 1,
+      windowStartLine: startLine ?? 1,
+      windowEndLine: endLine ?? startLine ?? 1,
       startLine,
       endLine,
       blocked: true,
@@ -356,9 +525,17 @@ export async function buildRedactedContext(
 
   const targetFile = resolveSafeRepoFilePath(repoRoot, filePath);
   const fileContent = await readFile(targetFile, "utf8");
+  const lines = fileContent.replace(/\r\n?/g, "\n").split("\n");
 
   const effectiveStart = startLine ?? 1;
   const effectiveEnd = endLine ?? effectiveStart;
+  const { targetLine, windowStartLine, windowEndLine } = computeWindowBounds(
+    Math.max(1, lines.length),
+    effectiveStart,
+    effectiveEnd,
+    DEFAULT_WINDOW_PADDING
+  );
+
   const rawWindow = sliceSourceWindow(
     fileContent,
     effectiveStart,
@@ -367,16 +544,105 @@ export async function buildRedactedContext(
   );
 
   const { redactedText, redactionsApplied } = redactText(rawWindow);
+  const topImports = extractTopImportsOutsideWindow(
+    lines,
+    windowStartLine,
+    windowEndLine
+  );
 
   return {
+    issueId,
+    scanner,
+    language,
+    ruleId,
+    message,
+    filePath,
+    targetLine,
+    windowStartLine,
+    windowEndLine,
+    startLine,
+    endLine,
+    ...(topImports ? { topImports } : {}),
+    blocked: false,
+    redactedSnippet: redactedText,
+    redactionsApplied,
+  };
+}
+
+/**
+ * Stage 1 Zero-Leakage Redactor entry point for the AI remediation pipeline.
+ * - Immediately throws RedactionBlockedError for Gitleaks findings before touching disk.
+ * - Extracts a +/- 15-line context window (without line-number prefixes) plus top imports.
+ * - Scrubs credentials/PII via compiled regex rules and Shannon entropy (> 4.5, len >= 16).
+ */
+export async function redactIssueContext(
+  issue: IssueRecord,
+  repoRoot: string
+): Promise<RedactedPromptContext> {
+  if (!issue || typeof issue !== "object") {
+    throw new TypeError("Invalid issue input: expected an object.");
+  }
+
+  const {
     issueId,
     scanner,
     ruleId,
     filePath,
     startLine,
     endLine,
-    blocked: false,
+    message,
+    language,
+  } = resolvePrimaryFields(issue);
+
+  if (scanner.toLowerCase() === "gitleaks") {
+    throw new RedactionBlockedError(GITLEAKS_HARD_BLOCK_MESSAGE);
+  }
+
+  const targetFile = resolveSafeRepoFilePath(repoRoot, filePath);
+  const fileContent = await readFile(targetFile, "utf8");
+  const lines = fileContent.replace(/\r\n?/g, "\n").split("\n");
+  const totalLines = Math.max(1, lines.length);
+
+  const effectiveStart = startLine ?? 1;
+  const effectiveEnd = endLine ?? effectiveStart;
+  const { targetLine, windowStartLine, windowEndLine } = computeWindowBounds(
+    totalLines,
+    effectiveStart,
+    effectiveEnd,
+    DEFAULT_WINDOW_PADDING
+  );
+
+  const rawSnippet = lines
+    .slice(windowStartLine - 1, windowEndLine)
+    .join("\n");
+
+  const { redactedText, redactionsApplied } = redactText(rawSnippet, {
+    minEntropyLength: ISSUE_ENTROPY_MIN_LENGTH,
+    entropyThreshold: HIGH_ENTROPY_THRESHOLD,
+    highEntropyPlaceholder: "[REDACTED_HIGH_ENTROPY_SECRET]",
+  });
+
+  const topImports = extractTopImportsOutsideWindow(
+    lines,
+    windowStartLine,
+    windowEndLine
+  );
+
+  return {
+    issueId,
+    scanner,
+    language,
+    filePath,
+    targetLine,
+    windowStartLine,
+    windowEndLine,
+    startLine: effectiveStart,
+    endLine: effectiveEnd,
+    ruleId,
+    message,
     redactedSnippet: redactedText,
+    ...(topImports ? { topImports } : {}),
+    blocked: false,
     redactionsApplied,
   };
 }

@@ -27,5 +27,6 @@ packages/core/results/*.sarif
 packages/core/results/*.tmp
 packages/core/results/*.sarif.tmp
 !packages/core/results/.gitkeep
+.releaseshield-artifacts/
 
 

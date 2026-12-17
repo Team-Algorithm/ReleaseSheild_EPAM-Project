@@ -57,6 +57,7 @@ export function App() {
   const [lastScan, setLastScan] = useState<string>('none');
   const [lastSummary, setLastSummary] = useState<ScanSummary | null>(null);
   const [lastFindings, setLastFindings] = useState<Finding[]>([]);
+  const [lastTargetPath, setLastTargetPath] = useState<string | undefined>(undefined);
   const [activeTools, setActiveTools] = useState<string>('trivy, semgrep, gitleaks');
   const [currentRepo, setCurrentRepo] = useState<string>(() => resolveRepoName());
 
@@ -69,6 +70,7 @@ export function App() {
     setActiveTools(toolNames);
 
     setCurrentRepo(resolveRepoName(targetPath));
+    setLastTargetPath(targetPath);
 
     // Ingest real SARIF findings if a SARIF report was created
     if (summary.savedPath) {
@@ -93,10 +95,11 @@ export function App() {
       setPromptDisabled,
       onScanComplete: handleScanComplete,
       getLastSummary: () => lastSummary,
-      getLastFindings: () => lastFindings
+      getLastFindings: () => lastFindings,
+      getLastTargetPath: () => lastTargetPath
     });
     return reg;
-  }, [exit, handleScanComplete, lastSummary, lastFindings]);
+  }, [exit, handleScanComplete, lastSummary, lastFindings, lastTargetPath]);
 
   const handleCommandSubmit = (input: string) => {
     const parsed = parseCommand(input);

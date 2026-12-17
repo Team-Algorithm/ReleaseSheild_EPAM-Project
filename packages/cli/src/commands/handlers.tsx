@@ -1,15 +1,17 @@
 import React from 'react';
 import { Box, Text } from 'ink';
 import type { CommandRegistry } from './registry.js';
-import type { ToolName, ScanSummary, Finding } from '@releaseshield/core';
+import type { ToolName, ScanSummary, Finding, LLMProviderMode } from '@releaseshield/core';
 import { filterFindings } from '@releaseshield/core';
 import { HelpScreen } from '../screens/HelpScreen.js';
 import { ScanScreen } from '../screens/ScanScreen.js';
 import { ResultsScreen } from '../screens/ResultsScreen.js';
 import { FindingsScreen } from '../screens/FindingsScreen.js';
+import { FixScreen } from '../screens/FixScreen.js';
 
 declare const process: {
   exit?: (code?: number) => void;
+  cwd?: () => string;
 };
 
 export interface CommandHandlerContext {
@@ -20,6 +22,7 @@ export interface CommandHandlerContext {
   onScanComplete: (summary: ScanSummary, targetPath?: string) => void;
   getLastSummary: () => ScanSummary | null;
   getLastFindings?: () => Finding[];
+  getLastTargetPath?: () => string | undefined;
 }
 
 export function registerDefaultCommands(
@@ -221,6 +224,61 @@ export function registerDefaultCommands(
       ctx.setOutput(
         <FindingsScreen
           findings={filtered}
+          onPromptDisable={ctx.setPromptDisabled}
+        />
+      );
+    }
+  });
+
+  // /fix — Closed-loop Stage 1 -> Stage 4 AI remediation workflow
+  registry.register({
+    name: 'fix',
+    description: 'Generate, verify, and optionally apply an AI patch for an issue',
+    usage:
+      '/fix <issueId> [--mode cloud|local|mock] [--fallback-local] [--repo <path>] [--local-sandbox] [--skip-verify] [--apply]',
+    handler: (cmd) => {
+      const issueId = cmd.args.length > 0 ? cmd.args[0]?.trim() : '';
+      if (!issueId) {
+        ctx.setOutput(
+          <Box flexDirection="column">
+            <Text color="yellow">
+              Usage: /fix &lt;issueId&gt; [--mode cloud|local|mock] [--fallback-local] [--repo &lt;path&gt;] [--local-sandbox] [--skip-verify] [--apply]
+            </Text>
+          </Box>
+        );
+        return;
+      }
+
+      const modeFlag = cmd.flags['mode'];
+      const modeNormalized =
+        typeof modeFlag === 'string' ? modeFlag.toLowerCase() : 'cloud';
+      const mode: LLMProviderMode =
+        modeNormalized === 'local'
+          ? 'local'
+          : modeNormalized === 'mock'
+            ? 'mock'
+            : 'cloud';
+
+      const fallbackToLocal = Boolean(cmd.flags['fallback-local']);
+      const localSandbox = Boolean(cmd.flags['local-sandbox']);
+      const skipVerify = Boolean(cmd.flags['skip-verify']);
+      const applyRequested = Boolean(cmd.flags['apply']);
+
+      const repoFlag = cmd.flags['repo'];
+      const repoRoot =
+        typeof repoFlag === 'string' && repoFlag.trim().length > 0
+          ? repoFlag.trim()
+          : ctx.getLastTargetPath?.() || process.cwd?.() || '.';
+
+      ctx.setOutput(
+        <FixScreen
+          issueId={issueId}
+          repoRoot={repoRoot}
+          mode={mode}
+          fallbackToLocal={fallbackToLocal}
+          localSandbox={localSandbox}
+          skipVerify={skipVerify}
+          applyRequested={applyRequested}
           onPromptDisable={ctx.setPromptDisabled}
         />
       );

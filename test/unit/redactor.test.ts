@@ -4,12 +4,19 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import {
   GITLEAKS_BLOCK_REASON,
+  GITLEAKS_HARD_BLOCK_MESSAGE,
+  RedactionBlockedError,
   buildRedactedContext,
   calculateEntropy,
   redactDeduplicatedIssues,
+  redactIssueContext,
   redactText,
   sliceSourceWindow,
 } from "../../packages/core/src/Remediation/redactor.js";
+import {
+  buildSystemPrompt,
+  buildUserPrompt,
+} from "../../packages/core/src/Remediation/llm-client.js";
 import type { RedactedPromptContext } from "../../packages/core/src/types.js";
 
 const tempDirs: string[] = [];
@@ -280,6 +287,129 @@ describe("Redactor Unit Tests (test/unit/redactor.test.ts)", () => {
           repoRoot
         )
       ).rejects.toThrow(/outside repository root/i);
+    });
+  });
+
+  describe("Stage 1 redactIssueContext & Stage 2A Prompt Builders", () => {
+    it("throws RedactionBlockedError for Gitleaks findings before touching disk", async () => {
+      const repoRoot = createTempRepo();
+      await expect(
+        redactIssueContext(
+          {
+            id: "issue-gl-1",
+            scanner: "gitleaks",
+            ruleId: "aws-access-token",
+            filePath: "missing-file.env",
+            startLine: 1,
+            endLine: 1,
+          },
+          repoRoot
+        )
+      ).rejects.toThrowError(RedactionBlockedError);
+
+      await expect(
+        redactIssueContext(
+          {
+            id: "issue-gl-1",
+            scanner: "gitleaks",
+            ruleId: "aws-access-token",
+            filePath: "missing-file.env",
+            startLine: 1,
+            endLine: 1,
+          },
+          repoRoot
+        )
+      ).rejects.toThrow(GITLEAKS_HARD_BLOCK_MESSAGE);
+    });
+
+    it("slices +/-15 lines, extracts topImports, and masks secrets/PII/internal URLs/16+ char high-entropy strings", async () => {
+      const repoRoot = createTempRepo();
+      mkdirSync(path.join(repoRoot, "src"), { recursive: true });
+
+      const dummyAws = ["AKIA", "IOSFODNN7EXAMPLE"].join("");
+      const dummyDb = "postgres://admin:SuperP@ss123@db.internal:5432/app";
+      const dummyInternalUrl = "https://auth.corp.internal:8443/v1/token";
+      const dummyEmail = "secops@corp.example.com";
+      const dummyPhone = "+1-555-234-5678";
+      const dummyEntropySecret = "aZ9kL2mP7qR4xW8nB3vY6cT1"; // 24 distinct chars, > 4.5 bits/char
+
+      expect(dummyEntropySecret.length).toBeGreaterThanOrEqual(16);
+      expect(calculateEntropy(dummyEntropySecret)).toBeGreaterThan(4.5);
+
+      const lines: string[] = [
+        'import { Pool } from "pg";',
+        'import crypto from "node:crypto";',
+      ];
+      for (let i = 3; i <= 25; i++) {
+        lines.push(`const filler_${i} = ${i};`);
+      }
+      // Line 26..35 inside window around line 30
+      lines.push(`const awsKey = "${dummyAws}";`);
+      lines.push(`const dbUri = "${dummyDb}";`);
+      lines.push(`const intUrl = "${dummyInternalUrl}";`);
+      lines.push(`const contact = "${dummyEmail} / ${dummyPhone}";`);
+      lines.push(
+        `export function lookupUser(pool: Pool, id: string) { const k = "${dummyEntropySecret}"; return pool.query("SELECT * FROM users WHERE id = " + id); }`
+      );
+      for (let i = 31; i <= 60; i++) {
+        lines.push(`const trailing_${i} = ${i};`);
+      }
+
+      writeFileSync(path.join(repoRoot, "src", "db.ts"), lines.join("\n"), "utf8");
+
+      const ctx = await redactIssueContext(
+        {
+          id: "issue-sqli-30",
+          scanner: "semgrep",
+          ruleId: "ts.sqli.concat",
+          filePath: "src/db.ts",
+          startLine: 30,
+          endLine: 30,
+          message: "SQL query built via string concatenation",
+        },
+        repoRoot
+      );
+
+      expect(ctx.issueId).toBe("issue-sqli-30");
+      expect(ctx.language).toBe("typescript");
+      expect(ctx.targetLine).toBe(30);
+      expect(ctx.windowStartLine).toBe(15);
+      expect(ctx.windowEndLine).toBe(45);
+      expect(ctx.topImports).toContain('1 | import { Pool } from "pg";');
+      expect(ctx.topImports).toContain('2 | import crypto from "node:crypto";');
+
+      // Zero leakage checks
+      expect(ctx.redactedSnippet).not.toContain(dummyAws);
+      expect(ctx.redactedSnippet).not.toContain(dummyDb);
+      expect(ctx.redactedSnippet).not.toContain(dummyInternalUrl);
+      expect(ctx.redactedSnippet).not.toContain(dummyEmail);
+      expect(ctx.redactedSnippet).not.toContain(dummyPhone);
+      expect(ctx.redactedSnippet).not.toContain(dummyEntropySecret);
+
+      expect(ctx.redactedSnippet).toContain("[REDACTED_AWS_KEY]");
+      expect(ctx.redactedSnippet).toContain("[REDACTED_DB_URI]");
+      expect(ctx.redactedSnippet).toContain("[REDACTED_INTERNAL_URL]");
+      expect(ctx.redactedSnippet).toContain("[REDACTED_EMAIL]");
+      expect(ctx.redactedSnippet).toContain("[REDACTED_PHONE]");
+      expect(ctx.redactedSnippet).toContain("[REDACTED_HIGH_ENTROPY_SECRET]");
+
+      // Prompt builders verification
+      const sysPrompt = buildSystemPrompt();
+      expect(sysPrompt).toContain("[REDACTED_*]");
+      expect(sysPrompt).toContain('"unifiedDiff"');
+      expect(sysPrompt).toContain('"rationale"');
+      expect(sysPrompt).toContain('"confidence"');
+
+      const userPrompt = buildUserPrompt(ctx);
+      expect(userPrompt).toContain("Target Language: typescript");
+      expect(userPrompt).toContain("File Path: src/db.ts");
+      expect(userPrompt).toContain("Vulnerable Line: 30");
+      expect(userPrompt).toContain("Scanner Rule ID: ts.sqli.concat");
+      expect(userPrompt).toContain("Diagnostic Message: SQL query built via string concatenation");
+      expect(userPrompt).toContain("Top Imports:");
+      expect(userPrompt).toContain("15 | const filler_15 = 15;");
+      expect(userPrompt).toContain("30 | export function lookupUser");
+      expect(userPrompt).toContain("45 | const trailing_45 = 45;");
     });
   });
 });

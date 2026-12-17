@@ -6,7 +6,7 @@ import {
   type DeduplicatedIssue,
   type FingerprintedFinding,
 } from "../Deduplication/deduplicate.js";
-import type { ToolResult } from "../types.js";
+import type { IssueRecord, ToolResult } from "../types.js";
 import { sanitizeEvidenceForDb } from "./evidence-sanitizer.js";
 import { authenticateAndResolveContext } from "./authentication.js";
 import {
@@ -310,6 +310,111 @@ export class SupabasePersistenceAdapter implements PersistenceAdapter {
       occurrencesInserted,
     };
   }
+
+  /**
+   * Fetches a single issue and its latest occurrence from Supabase (`security.issues`
+   * + `security.issue_occurrences`) by issue ID or fingerprint.
+   * Throws an Error when the database is unconfigured or unreachable so callers abort early.
+   */
+  async getIssueById(
+    issueId: string,
+    targetPath: string = process.cwd()
+  ): Promise<IssueRecord | null> {
+    const trimmedId = issueId.trim();
+    if (!trimmedId) {
+      throw new Error("An issueId is required.");
+    }
+
+    const config = getSupabaseConfig(targetPath);
+    let client: SupabaseClient;
+
+    if (this.clientFactory) {
+      const created = this.clientFactory(targetPath);
+      if (created.isDummy) {
+        throw new Error(
+          "Database is unreachable: Supabase URL/Key not configured (using dummy placeholders)."
+        );
+      }
+      client = created.client;
+    } else {
+      if (isDummySupabaseConfig(config)) {
+        throw new Error(
+          "Database is unreachable: Supabase URL/Key not configured (using dummy placeholders)."
+        );
+      }
+      client = createAuthenticatedSupabaseClient(config);
+    }
+
+    const isUuid =
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        trimmedId
+      );
+
+    const issueQuery = client
+      .schema("security")
+      .from("issues")
+      .select("id, fingerprint, title, severity");
+
+    const { data: issueRow, error: issueErr } = isUuid
+      ? await issueQuery.eq("id", trimmedId).maybeSingle()
+      : await issueQuery.eq("fingerprint", trimmedId).maybeSingle();
+
+    if (issueErr) {
+      throw new Error(`Database error while fetching issue: ${issueErr.message}`);
+    }
+
+    if (!issueRow) {
+      return null;
+    }
+
+    const { data: occRows, error: occErr } = await client
+      .schema("security")
+      .from("issue_occurrences")
+      .select("scanner, rule_id, file_path, start_line, end_line, evidence")
+      .eq("issue_id", issueRow.id)
+      .order("created_at", { ascending: false })
+      .limit(5);
+
+    if (occErr) {
+      throw new Error(
+        `Database error while fetching occurrences for issue ${issueRow.id}: ${occErr.message}`
+      );
+    }
+
+    const occurrences = (occRows ?? []).map((row) => ({
+      scanner: typeof row.scanner === "string" ? row.scanner : undefined,
+      rule_id: typeof row.rule_id === "string" ? row.rule_id : null,
+      file_path: typeof row.file_path === "string" ? row.file_path : undefined,
+      start_line:
+        typeof row.start_line === "number" ? row.start_line : null,
+      end_line: typeof row.end_line === "number" ? row.end_line : null,
+      evidence:
+        row.evidence && typeof row.evidence === "object"
+          ? (row.evidence as { message?: string })
+          : null,
+    }));
+
+    return {
+      id: String(issueRow.id),
+      issueId: String(issueRow.id),
+      fingerprint:
+        typeof issueRow.fingerprint === "string"
+          ? issueRow.fingerprint
+          : undefined,
+      title: typeof issueRow.title === "string" ? issueRow.title : undefined,
+      severity:
+        typeof issueRow.severity === "string" ? issueRow.severity : undefined,
+      ...(occurrences[0] ?? {}),
+      occurrences,
+    };
+  }
 }
 
 export const defaultPersistenceAdapter = new SupabasePersistenceAdapter();
+
+export async function fetchIssueById(
+  issueId: string,
+  targetPath?: string
+): Promise<IssueRecord | null> {
+  return defaultPersistenceAdapter.getIssueById(issueId, targetPath);
+}

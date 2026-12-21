@@ -1,3 +1,5 @@
+import { BrandLogo } from './BrandLogo';
+
 export interface NavbarProps {
   onNavigateDashboard: () => void;
   onNavigateDocs: () => void;
@@ -11,52 +13,27 @@ export function Navbar({
 }: NavbarProps) {
   return (
     <header className="rs-navbar-wrap">
-      <div className="rs-container rs-navbar">
-        <div className="rs-nav-left">
-          <a href="#top" className="rs-brand" aria-label="ReleaseShield home">
-            <svg
-              width="28"
-              height="28"
-              viewBox="0 0 28 28"
-              fill="none"
-              xmlns="http://www.w3.org/2000/svg"
-              aria-hidden="true"
-            >
-              <rect width="28" height="28" rx="8" fill="#5B5BD6" />
-              <path
-                d="M14 5.5L20.5 8.2V13.4C20.5 17.55 17.72 21.15 14 22.5C10.28 21.15 7.5 17.55 7.5 13.4V8.2L14 5.5Z"
-                stroke="#FFFFFF"
-                strokeWidth="1.8"
-                strokeLinejoin="round"
-              />
-              <path
-                d="M11.4 14.1L13.2 15.9L16.8 12.1"
-                stroke="#FFFFFF"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-            <span>ReleaseShield</span>
-          </a>
+      <div className="rs-navbar">
+        <a href="#top" className="rs-brand" aria-label="releaseshield home">
+          <BrandLogo />
+        </a>
 
-          <nav className="rs-nav-links" aria-label="Primary navigation">
-            <button
-              type="button"
-              className="rs-nav-link"
-              onClick={onNavigateDashboard}
-            >
-              Dashboard
-            </button>
-            <button
-              type="button"
-              className="rs-nav-link"
-              onClick={onNavigateDocs}
-            >
-              Documentation
-            </button>
-          </nav>
-        </div>
+        <nav className="rs-nav-links" aria-label="Primary navigation">
+          <button
+            type="button"
+            className="rs-nav-link"
+            onClick={onNavigateDashboard}
+          >
+            Dashboard
+          </button>
+          <button
+            type="button"
+            className="rs-nav-link"
+            onClick={onNavigateDocs}
+          >
+            Documentation
+          </button>
+        </nav>
 
         <button
           type="button"

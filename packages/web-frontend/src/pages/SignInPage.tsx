@@ -1,3 +1,5 @@
+import { BrandLogo } from '../components/BrandLogo';
+
 export interface SignInPageProps {
   onBack: () => void;
 }
@@ -14,32 +16,9 @@ export function SignInPage({ onBack }: SignInPageProps) {
               type="button"
               className="rs-brand rs-signin-brand-btn"
               onClick={onBack}
-              aria-label="Back to ReleaseShield home"
+              aria-label="Back to releaseshield home"
             >
-              <svg
-                width="28"
-                height="28"
-                viewBox="0 0 28 28"
-                fill="none"
-                xmlns="http://www.w3.org/2000/svg"
-                aria-hidden="true"
-              >
-                <rect width="28" height="28" rx="8" fill="#5B5BD6" />
-                <path
-                  d="M14 5.5L20.5 8.2V13.4C20.5 17.55 17.72 21.15 14 22.5C10.28 21.15 7.5 17.55 7.5 13.4V8.2L14 5.5Z"
-                  stroke="#FFFFFF"
-                  strokeWidth="1.8"
-                  strokeLinejoin="round"
-                />
-                <path
-                  d="M11.4 14.1L13.2 15.9L16.8 12.1"
-                  stroke="#FFFFFF"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-              <span>ReleaseShield</span>
+              <BrandLogo />
             </button>
           </div>
 

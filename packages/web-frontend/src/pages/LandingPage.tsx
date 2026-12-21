@@ -65,7 +65,7 @@ export function LandingPage({
   };
 
   return (
-    <div>
+    <div className="rs-landing-page">
       <Navbar
         onNavigateDashboard={handleOpenDashboard}
         onNavigateDocs={handleOpenDocs}
@@ -335,7 +335,7 @@ export function LandingPage({
                 Security that understands your repository
               </h2>
               <p className="rs-dark-desc">
-                ReleaseShield runs your security scanners together, normalizes
+                releaseshield runs your security scanners together, normalizes
                 every finding to repository-relative paths, deduplicates
                 overlapping alerts, and tracks issue lifecycles across commits.
               </p>
@@ -383,7 +383,7 @@ export function LandingPage({
         {/* Capabilities Section */}
         <section className="rs-cap-section" id="documentation">
           <div className="rs-container">
-            <div className="rs-cap-eyebrow">ReleaseShield / platform</div>
+            <div className="rs-cap-eyebrow">releaseshield / platform</div>
             <h2 className="rs-cap-title">
               One security pipeline, from scan to release.
             </h2>
@@ -430,7 +430,7 @@ export function LandingPage({
       <footer className="rs-footer">
         <div className="rs-container rs-footer-inner">
           <span>
-            ReleaseShield — Unified Security Scanning &amp; SARIF Triage
+            releaseshield — Unified Security Scanning &amp; SARIF Triage
           </span>
           <div className="rs-nav-links">
             <button

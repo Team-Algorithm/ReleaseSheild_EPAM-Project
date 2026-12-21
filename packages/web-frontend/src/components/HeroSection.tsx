@@ -19,9 +19,14 @@ export function HeroSection({
 }: HeroSectionProps) {
   return (
     <section id="top" className="rs-hero">
+      <div className="rs-hero-spotlight" aria-hidden="true">
+        <div className="rs-hero-spotlight-bar" />
+        <div className="rs-hero-spotlight-cone" />
+      </div>
+
       <div className="rs-container">
         <WordRevealHeading
-          text="Secure every repo devs build, scan & release."
+          text="Secure every repo devs build, scan & release"
           className="rs-hero-title"
         />
 

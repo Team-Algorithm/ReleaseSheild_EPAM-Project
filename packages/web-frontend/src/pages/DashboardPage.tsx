@@ -1,8 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
+import { BrandLogo } from '../components/BrandLogo';
 
 export interface DashboardPageProps {
   onNavigateHome: () => void;
   onLogout: () => void;
+}
+
+type DashboardTab = 'dashboard' | 'integrations';
+
+function generateCliCode(): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const bytes = new Uint8Array(8);
+  window.crypto.getRandomValues(bytes);
+  const part1 = Array.from(bytes.slice(0, 4), (b) => alphabet[b % alphabet.length]).join('');
+  const part2 = Array.from(bytes.slice(4, 8), (b) => alphabet[b % alphabet.length]).join('');
+  return `RS-CLI-${part1}-${part2}`;
 }
 
 export function DashboardPage({
@@ -12,6 +24,8 @@ export function DashboardPage({
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
   const [selectedSpace, setSelectedSpace] = useState('My space');
   const [profileOpen, setProfileOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<DashboardTab>('dashboard');
+  const [cliCode, setCliCode] = useState<string>('');
 
   const workspaceRef = useRef<HTMLDivElement>(null);
   const profileRef = useRef<HTMLDivElement>(null);
@@ -40,32 +54,9 @@ export function DashboardPage({
             type="button"
             className="rs-dash-logo-btn"
             onClick={onNavigateHome}
-            aria-label="ReleaseShield home"
+            aria-label="releaseshield home"
           >
-            <svg
-              width="28"
-              height="28"
-              viewBox="0 0 28 28"
-              fill="none"
-              xmlns="http://www.w3.org/2000/svg"
-              aria-hidden="true"
-            >
-              <rect width="28" height="28" rx="8" fill="#5B5BD6" />
-              <path
-                d="M14 5.5L20.5 8.2V13.4C20.5 17.55 17.72 21.15 14 22.5C10.28 21.15 7.5 17.55 7.5 13.4V8.2L14 5.5Z"
-                stroke="#FFFFFF"
-                strokeWidth="1.8"
-                strokeLinejoin="round"
-              />
-              <path
-                d="M11.4 14.1L13.2 15.9L16.8 12.1"
-                stroke="#FFFFFF"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-            <span className="rs-dash-logo-text">ReleaseShield</span>
+            <BrandLogo className="rs-dash-brand-box" />
           </button>
         </div>
 
@@ -140,7 +131,11 @@ export function DashboardPage({
 
         {/* Sidebar Navigation — only Dashboard */}
         <nav className="rs-dash-nav" aria-label="Sidebar navigation">
-          <button type="button" className="rs-dash-nav-item active">
+          <button
+            type="button"
+            className={`rs-dash-nav-item ${activeTab === 'dashboard' ? 'active' : ''}`}
+            onClick={() => setActiveTab('dashboard')}
+          >
             <svg
               width="17"
               height="17"
@@ -318,6 +313,34 @@ export function DashboardPage({
                       type="button"
                       role="menuitem"
                       className="rs-dash-profile-item"
+                      onClick={() => {
+                        setActiveTab('integrations');
+                        setProfileOpen(false);
+                      }}
+                    >
+                      <svg
+                        width="17"
+                        height="17"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.9"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M12 22v-5" />
+                        <path d="M9 8V2" />
+                        <path d="M15 8V2" />
+                        <path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z" />
+                      </svg>
+                      <span>Integrations</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="rs-dash-profile-item"
                       onClick={() => setProfileOpen(false)}
                     >
                       <svg
@@ -356,8 +379,30 @@ export function DashboardPage({
           </div>
         </header>
 
-        {/* Empty white dashboard canvas */}
-        <main className="rs-dash-canvas" aria-label="Dashboard workspace" />
+        {/* Dashboard Canvas */}
+        <main className="rs-dash-canvas" aria-label="Dashboard workspace">
+          {activeTab === 'integrations' && (
+            <section
+              className="rs-integrations-page"
+              aria-label="Integrations"
+            >
+              <h3 className="rs-integrations-title">
+                Generate code for CLI tool
+              </h3>
+
+              <div className="rs-cli-code-box">
+                <span className="rs-cli-code-value">{cliCode}</span>
+                <button
+                  type="button"
+                  className="rs-ask-code-btn"
+                  onClick={() => setCliCode(generateCliCode())}
+                >
+                  Ask for code
+                </button>
+              </div>
+            </section>
+          )}
+        </main>
       </div>
     </div>
   );

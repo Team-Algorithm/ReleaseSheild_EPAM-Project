@@ -14,15 +14,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Install Semgrep in an isolated venv
 RUN python3 -m venv /opt/semgrep \
-  && /opt/semgrep/bin/pip install --no-cache-dir semgrep \
+  && /opt/semgrep/bin/pip install --no-cache-dir --default-timeout=120 --retries 5 semgrep \
   && ln -s /opt/semgrep/bin/semgrep /usr/local/bin/semgrep
 
 # Install Trivy
-RUN curl -sSfL "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" \
+RUN curl -sSfL --retry 5 --retry-delay 3 "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" \
   | tar -xz -C /usr/local/bin trivy
 
 # Install Gitleaks
-RUN curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
+RUN curl -sSfL --retry 5 --retry-delay 3 "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
   | tar -xz -C /usr/local/bin gitleaks
 
 WORKDIR /app

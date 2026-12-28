@@ -12,3 +12,4 @@ export * from "./scan.js";
 export * from "./tool_level_deduplication/index.js";
 export * from "./normalization/index.js";
 export * from "./cross_tool_deduplication/index.js";
+export * from "./enrichment/index.js";

@@ -4,6 +4,7 @@ import { resolveCoreSrcDir } from "../resolveSrcDir.js";
 import type { NormalizedDeduplicatedOutput } from "../normalization/types.js";
 import { attachCstToIssues } from "./cst_generator.js";
 import { mergeCrossToolDuplicates } from "./matcher.js";
+import { enrichCrossToolOutput } from "../enrichment/index.js";
 import type { CrossToolDeduplicatedOutput } from "./types.js";
 
 const DEFAULT_BASE_DIR = resolveCoreSrcDir(import.meta.url);
@@ -28,6 +29,7 @@ export interface RunCrossToolDeduplicationOptions {
   repoName?: string;
   targetPath?: string;
   baseDir?: string;
+  branchName?: string;
 }
 
 /**
@@ -50,11 +52,16 @@ export async function runCrossToolDeduplication(
     options.targetPath
   );
 
-  const output = mergeCrossToolDuplicates(
+  const merged = mergeCrossToolDuplicates(
     annotatedIssues,
     repoName,
     normalizedOutput.tools
   );
+
+  const output = await enrichCrossToolOutput(merged, {
+    targetPath: options.targetPath,
+    branchName: options.branchName,
+  });
 
   const outputPath = path.join(
     baseDir,

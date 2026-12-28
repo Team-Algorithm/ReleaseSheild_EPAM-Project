@@ -17,9 +17,9 @@ RUN python3 -m venv /opt/semgrep \
   && /opt/semgrep/bin/pip install --no-cache-dir --default-timeout=120 --retries 5 semgrep \
   && ln -s /opt/semgrep/bin/semgrep /usr/local/bin/semgrep
 
-# Install Trivy
-RUN curl -sSfL --retry 5 --retry-delay 3 "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" \
-  | tar -xz -C /usr/local/bin trivy
+# Install Trivy using official install script
+RUN curl -sSfL --retry 5 --retry-delay 3 https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh \
+  | sh -s -- -b /usr/local/bin
 
 # Install Gitleaks
 RUN curl -sSfL --retry 5 --retry-delay 3 "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \

@@ -31,7 +31,7 @@ COPY package.json package-lock.json tsconfig.json ./
 COPY packages/core ./packages/core
 COPY packages/cli ./packages/cli
 
-RUN npm ci --workspace=@releaseshield/core --workspace=releaseshield \
+RUN npm ci --include-workspace-root --workspace=@releaseshield/core --workspace=releaseshield \
   && npm run build --workspace=@releaseshield/core \
   && npm run build --workspace=releaseshield
 

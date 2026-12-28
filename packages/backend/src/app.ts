@@ -6,6 +6,8 @@ import rateLimit from 'express-rate-limit';
 import { env } from './config/env.js';
 import { checkDbConnection } from './db/pool.js';
 import { authRouter } from './routes/auth.js';
+import { findingsRouter } from './routes/findings.js';
+import { reposRouter } from './routes/repos.js';
 import { scansRouter } from './routes/scans.js';
 
 export function createApp() {
@@ -41,7 +43,9 @@ export function createApp() {
   });
 
   app.use('/api/v1/auth', authRouter);
+  app.use('/api/v1/repos', reposRouter);
   app.use('/api/v1/scans', scansRouter);
+  app.use('/api/v1', findingsRouter);
 
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     console.error('Unhandled API error:', err);

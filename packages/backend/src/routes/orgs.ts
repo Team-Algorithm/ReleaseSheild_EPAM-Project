@@ -16,7 +16,8 @@ export const orgsRouter = Router();
 
 orgsRouter.get('/:orgId/overview', requireUser, requireOrgOwner, async (req, res, next) => {
   try {
-    const overview = await getOrgOverview(req.params.orgId);
+    const orgId = String(req.params.orgId);
+    const overview = await getOrgOverview(orgId);
     if (!overview) {
       res.status(404).json({ error: 'Organization not found' });
       return;
@@ -40,7 +41,8 @@ orgsRouter.get(
         return;
       }
 
-      const result = await getOrgIssuesByDeveloper(req.params.orgId, parsed.data);
+      const orgId = String(req.params.orgId);
+      const result = await getOrgIssuesByDeveloper(orgId, parsed.data);
       res.json(result);
     } catch (err) {
       next(err);

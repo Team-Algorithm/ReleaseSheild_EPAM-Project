@@ -17,6 +17,14 @@ const envSchema = z.object({
     .url()
     .default('http://localhost:4000/api/v1/auth/github/callback'),
   OIDC_AUDIENCE: z.string().default('https://api.releaseshield.io'),
+  GEMINI_API_KEY: z.string().optional(),
+  GEMINI_MODEL: z.string().optional(),
+  OPENAI_API_KEY: z.string().optional(),
+  OPENAI_MODEL: z.string().optional(),
+  LLM_PROVIDER: z.string().optional(),
+  OLLAMA_BASE_URL: z.string().optional(),
+  OLLAMA_MODEL: z.string().optional(),
+  RELEASESHIELD_ARTIFACT_DIR: z.string().optional(),
 });
 
 const parsed = envSchema.safeParse(process.env);

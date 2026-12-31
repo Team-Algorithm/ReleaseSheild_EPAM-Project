@@ -538,6 +538,72 @@ export function DashboardPage() {
                 {statsReady ? scanCount.toLocaleString() : '—'}
               </span>
             </div>
+
+            <div className="rs-dash-header-actions">
+              <button
+                type="button"
+                className="rs-dash-pill-btn"
+                onClick={() =>
+                  window.open(
+                    `https://github.com/${user.username}?tab=repositories`,
+                    '_blank',
+                    'noopener,noreferrer',
+                  )
+                }
+              >
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 5v14" />
+                  <path d="M5 12h14" />
+                </svg>
+                <span>Add Repo</span>
+              </button>
+
+              <button
+                type="button"
+                className="rs-dash-pill-btn rs-dash-pill-refresh"
+                disabled={reposLoading}
+                onClick={async () => {
+                  setReposLoading(true);
+                  setReposError('');
+                  try {
+                    const data = await fetchUserRepos(10);
+                    setRepositories(data);
+                  } catch (err) {
+                    setReposError(
+                      err instanceof Error ? err.message : 'Unable to load repositories',
+                    );
+                  } finally {
+                    setReposLoading(false);
+                  }
+                }}
+              >
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
+                  <path d="M21 3v5h-5" />
+                </svg>
+                <span>{reposLoading ? 'Refreshing...' : 'Refresh Scans'}</span>
+              </button>
+            </div>
           </div>
         )}
       </div>
@@ -602,9 +668,8 @@ export function DashboardPage() {
                 <button
                   type="button"
                   role="menuitem"
-                  className={`rs-dash-space-item ${
-                    selectedSpace === 'My space' ? 'active' : ''
-                  }`}
+                  className={`rs-dash-space-item ${selectedSpace === 'My space' ? 'active' : ''
+                    }`}
                   onClick={() => {
                     setSelectedSpace('My space');
                     setExpandedRepoId(null);
@@ -618,9 +683,8 @@ export function DashboardPage() {
                     key={org.organisation_id}
                     type="button"
                     role="menuitem"
-                    className={`rs-dash-space-item ${
-                      selectedSpace === org.name ? 'active' : ''
-                    }`}
+                    className={`rs-dash-space-item ${selectedSpace === org.name ? 'active' : ''
+                      }`}
                     onClick={() => {
                       setSelectedSpace(org.name);
                       setExpandedRepoId(null);
@@ -893,27 +957,27 @@ export function DashboardPage() {
               ? [{ repo: activeRepo!, branchName: scannerBranchName, scan: activeScan }]
               : activeBranch && activeRepo
                 ? activeBranch.scans.map((scan) => ({
-                    repo: activeRepo,
-                    branchName: activeBranch.branch_name,
-                    scan,
-                  }))
+                  repo: activeRepo,
+                  branchName: activeBranch.branch_name,
+                  scan,
+                }))
                 : activeRepo
                   ? activeRepo.branches.flatMap((b) =>
+                    b.scans.map((scan) => ({
+                      repo: activeRepo,
+                      branchName: b.branch_name,
+                      scan,
+                    })),
+                  )
+                  : repositories.flatMap((r) =>
+                    r.branches.flatMap((b) =>
                       b.scans.map((scan) => ({
-                        repo: activeRepo,
+                        repo: r,
                         branchName: b.branch_name,
                         scan,
                       })),
-                    )
-                  : repositories.flatMap((r) =>
-                      r.branches.flatMap((b) =>
-                        b.scans.map((scan) => ({
-                          repo: r,
-                          branchName: b.branch_name,
-                          scan,
-                        })),
-                      ),
-                    );
+                    ),
+                  );
 
             return (
               <section className="rs-scanners-section" aria-label="Scanners">
@@ -987,9 +1051,8 @@ export function DashboardPage() {
                               key={repo.repository_id}
                               type="button"
                               role="menuitem"
-                              className={`rs-scanner-dropdown-item${
-                                scannerRepoId === repo.repository_id ? ' active' : ''
-                              }`}
+                              className={`rs-scanner-dropdown-item${scannerRepoId === repo.repository_id ? ' active' : ''
+                                }`}
                               onClick={() => {
                                 setScannerRepoId(repo.repository_id);
                                 setScannerBranchName('');
@@ -1048,9 +1111,8 @@ export function DashboardPage() {
                               key={branch.branch_name}
                               type="button"
                               role="menuitem"
-                              className={`rs-scanner-dropdown-item${
-                                scannerBranchName === branch.branch_name ? ' active' : ''
-                              }`}
+                              className={`rs-scanner-dropdown-item${scannerBranchName === branch.branch_name ? ' active' : ''
+                                }`}
                               onClick={() => {
                                 setScannerBranchName(branch.branch_name);
                                 setScannerScanId('');
@@ -1118,9 +1180,8 @@ export function DashboardPage() {
                               key={scan.scan_id}
                               type="button"
                               role="menuitem"
-                              className={`rs-scanner-dropdown-item${
-                                scannerScanId === scan.scan_id ? ' active' : ''
-                              }`}
+                              className={`rs-scanner-dropdown-item${scannerScanId === scan.scan_id ? ' active' : ''
+                                }`}
                               onClick={() => {
                                 setScannerScanId(scan.scan_id);
                                 setOpenScannerMenu(null);

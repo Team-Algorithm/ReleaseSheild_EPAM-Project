@@ -6,6 +6,11 @@ import {
   type AuthUser,
   type UserOrganization,
 } from '../api/auth';
+import {
+  fetchUserRepos,
+  type RepoWithBranches,
+  type ScanSummaryItem,
+} from '../api/repos';
 import { BrandLogo } from '../components/BrandLogo';
 
 type DashboardTab = 'dashboard' | 'integrations';
@@ -17,6 +22,34 @@ function getInitials(user: AuthUser): string {
     return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
   }
   return display.slice(0, 2).toUpperCase();
+}
+
+function getLatestScan(scans: ScanSummaryItem[]): ScanSummaryItem | null {
+  if (scans.length === 0) return null;
+  return scans.reduce((latest, current) =>
+    new Date(current.started_at).getTime() > new Date(latest.started_at).getTime()
+      ? current
+      : latest,
+  );
+}
+
+function getLatestRepoScan(repo: RepoWithBranches): ScanSummaryItem | null {
+  const branchLatest = repo.branches
+    .map((branch) => getLatestScan(branch.scans))
+    .filter((scan): scan is ScanSummaryItem => scan !== null);
+  return getLatestScan(branchLatest);
+}
+
+function formatStatusLabel(status: string): string {
+  if (status === 'timed_out') return 'Timed out';
+  return status.charAt(0).toUpperCase() + status.slice(1);
+}
+
+function getStatusBadgeClass(status: string): string {
+  if (status === 'completed') return 'completed';
+  if (status === 'running') return 'running';
+  if (status === 'failed' || status === 'timed_out') return 'failed';
+  return 'idle';
 }
 
 function generateCliCode(): string {
@@ -32,6 +65,9 @@ export function DashboardPage() {
   const navigate = useNavigate();
   const [user, setUser] = useState<AuthUser | null>(null);
   const [organizations, setOrganizations] = useState<UserOrganization[]>([]);
+  const [repositories, setRepositories] = useState<RepoWithBranches[]>([]);
+  const [reposLoading, setReposLoading] = useState(true);
+  const [reposError, setReposError] = useState('');
   const [authLoading, setAuthLoading] = useState(true);
   const [authError, setAuthError] = useState('');
   const [logoutError, setLogoutError] = useState('');
@@ -42,6 +78,7 @@ export function DashboardPage() {
   const [profileOpen, setProfileOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<DashboardTab>('dashboard');
   const [cliCode, setCliCode] = useState<string>('');
+  const [expandedRepoId, setExpandedRepoId] = useState<string | null>(null);
 
   const workspaceRef = useRef<HTMLDivElement>(null);
   const profileRef = useRef<HTMLDivElement>(null);
@@ -76,6 +113,33 @@ export function DashboardPage() {
       cancelled = true;
     };
   }, [navigate]);
+
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+
+    async function loadRepos() {
+      setReposLoading(true);
+      setReposError('');
+      try {
+        const data = await fetchUserRepos(10);
+        if (cancelled) return;
+        setRepositories(data);
+      } catch (err) {
+        if (cancelled) return;
+        setReposError(err instanceof Error ? err.message : 'Unable to load repositories');
+      } finally {
+        if (!cancelled) {
+          setReposLoading(false);
+        }
+      }
+    }
+
+    loadRepos();
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
 
   useEffect(() => {
     const handleOutsideClick = (event: MouseEvent) => {
@@ -132,6 +196,30 @@ export function DashboardPage() {
   const initials = getInitials(user);
   const avatarUrl = user.avatar_url?.trim() || null;
   const showAvatar = Boolean(avatarUrl && failedAvatarUrl !== avatarUrl);
+
+  const selectedOrg = organizations.find((org) => org.name === selectedSpace);
+  const scopedRepos = selectedOrg
+    ? repositories.filter((repo) => repo.organisation_id === selectedOrg.organisation_id)
+    : repositories;
+
+  const activeRepoCount = scopedRepos.length;
+  const branchCount = scopedRepos.reduce((sum, repo) => sum + repo.branches.length, 0);
+  const scanCount = scopedRepos.reduce(
+    (sum, repo) => sum + repo.branches.reduce((branchSum, branch) => branchSum + branch.scans.length, 0),
+    0,
+  );
+  const statsReady = !reposLoading && !reposError;
+
+  const recentRepos = [...scopedRepos].sort((a, b) => {
+    const aTime = getLatestRepoScan(a)?.started_at;
+    const bTime = getLatestRepoScan(b)?.started_at;
+    if (aTime && bTime) {
+      return new Date(bTime).getTime() - new Date(aTime).getTime();
+    }
+    if (aTime) return -1;
+    if (bTime) return 1;
+    return `${a.owner_name}/${a.name}`.localeCompare(`${b.owner_name}/${b.name}`);
+  });
 
   return (
     <div className="rs-dash-layout">
@@ -391,22 +479,52 @@ export function DashboardPage() {
 
       {/* Page Title Row (between topbar and sidebar) */}
       <div className="rs-dash-title-row">
-        <h1 className="rs-dash-page-title">Your Dashboard</h1>
-        <nav className="rs-dash-breadcrumb" aria-label="Breadcrumb">
-          <button
-            type="button"
-            className="rs-dash-breadcrumb-link"
-            onClick={() => navigate('/')}
-          >
-            Home
-          </button>
-          <span className="rs-dash-breadcrumb-sep" aria-hidden="true">
-            &gt;
-          </span>
-          <span className="rs-dash-breadcrumb-current">
-            {activeTab === 'integrations' ? 'Integrations' : 'Overview'}
-          </span>
-        </nav>
+        <div className="rs-dash-title-group">
+          <h1 className="rs-dash-page-title">Your Dashboard</h1>
+          <nav className="rs-dash-breadcrumb" aria-label="Breadcrumb">
+            <button
+              type="button"
+              className="rs-dash-breadcrumb-link"
+              onClick={() => navigate('/')}
+            >
+              Home
+            </button>
+            <span className="rs-dash-breadcrumb-sep" aria-hidden="true">
+              &gt;
+            </span>
+            <span className="rs-dash-breadcrumb-current">
+              {activeTab === 'integrations' ? 'Integrations' : 'Overview'}
+            </span>
+          </nav>
+        </div>
+
+        <div
+          className="rs-dash-stats"
+          aria-label="Repository summary"
+          aria-busy={reposLoading}
+          title={reposError || undefined}
+        >
+          <div className="rs-dash-stat">
+            <span className="rs-dash-stat-label">Active Repos</span>
+            <span className={`rs-dash-stat-value${reposLoading ? ' loading' : ''}`}>
+              {statsReady ? activeRepoCount.toLocaleString() : '—'}
+            </span>
+          </div>
+
+          <div className="rs-dash-stat">
+            <span className="rs-dash-stat-label">Branches Across Repos</span>
+            <span className={`rs-dash-stat-value${reposLoading ? ' loading' : ''}`}>
+              {statsReady ? branchCount.toLocaleString() : '—'}
+            </span>
+          </div>
+
+          <div className="rs-dash-stat">
+            <span className="rs-dash-stat-label">Scans</span>
+            <span className={`rs-dash-stat-value${reposLoading ? ' loading' : ''}`}>
+              {statsReady ? scanCount.toLocaleString() : '—'}
+            </span>
+          </div>
+        </div>
       </div>
 
       {/* Body below header: collapsible hover sidebar + main canvas */}
@@ -474,6 +592,7 @@ export function DashboardPage() {
                   }`}
                   onClick={() => {
                     setSelectedSpace('My space');
+                    setExpandedRepoId(null);
                     setWorkspaceOpen(false);
                   }}
                 >
@@ -489,6 +608,7 @@ export function DashboardPage() {
                     }`}
                     onClick={() => {
                       setSelectedSpace(org.name);
+                      setExpandedRepoId(null);
                       setWorkspaceOpen(false);
                     }}
                   >
@@ -579,6 +699,129 @@ export function DashboardPage() {
 
         {/* Dashboard Canvas */}
         <main className="rs-dash-canvas" aria-label="Dashboard workspace">
+          {activeTab === 'dashboard' && (
+            <div className="rs-dash-overview">
+              <section className="rs-activity-card" aria-label="Recent Activity">
+                <div className="rs-activity-header">
+                  <h2 className="rs-activity-title">Recent Activity</h2>
+                  {statsReady && (
+                    <span className="rs-activity-count">
+                      {activeRepoCount} {activeRepoCount === 1 ? 'repo' : 'repos'}
+                    </span>
+                  )}
+                </div>
+
+                {reposLoading ? (
+                  <p className="rs-activity-empty">Loading repositories...</p>
+                ) : reposError ? (
+                  <p className="rs-activity-empty error">{reposError}</p>
+                ) : recentRepos.length === 0 ? (
+                  <p className="rs-activity-empty">
+                    No repositories found.
+                  </p>
+                ) : (
+                  <ul className="rs-activity-list">
+                    {recentRepos.map((repo) => {
+                      const isExpanded = expandedRepoId === repo.repository_id;
+                      const panelId = `repo-branches-${repo.repository_id}`;
+
+                      return (
+                        <li
+                          key={repo.repository_id}
+                          className={`rs-activity-repo${isExpanded ? ' expanded' : ''}`}
+                        >
+                          <button
+                            type="button"
+                            className="rs-activity-repo-btn"
+                            aria-expanded={isExpanded}
+                            aria-controls={panelId}
+                            onClick={() =>
+                              setExpandedRepoId((prev) =>
+                                prev === repo.repository_id ? null : repo.repository_id,
+                              )
+                            }
+                          >
+                            <span className="rs-activity-repo-name">
+                              {repo.owner_name}/{repo.name}
+                            </span>
+
+                            <span className="rs-activity-repo-right">
+                              <span className="rs-activity-meta">
+                                {repo.branches.length > 0
+                                  ? `${repo.branches.length} ${repo.branches.length === 1 ? 'branch' : 'branches'}`
+                                  : 'No scans'}
+                              </span>
+                              <svg
+                                className={`rs-activity-chevron${isExpanded ? ' open' : ''}`}
+                                width="16"
+                                height="16"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="2.2"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                                aria-hidden="true"
+                              >
+                                <path d="m6 9 6 6 6-6" />
+                              </svg>
+                            </span>
+                          </button>
+
+                          {isExpanded && (
+                            <div
+                              id={panelId}
+                              className="rs-activity-branches"
+                              role="region"
+                              aria-label={`Branches for ${repo.owner_name}/${repo.name}`}
+                            >
+                              {repo.branches.length > 0 ? (
+                                repo.branches.map((branch) => {
+                                  const branchScan = getLatestScan(branch.scans);
+
+                                  return (
+                                    <div
+                                      key={branch.branch_name}
+                                      className="rs-activity-branch-row"
+                                    >
+                                      <span className="rs-activity-branch-name">
+                                        {branch.branch_name}
+                                      </span>
+                                      <span className="rs-activity-branch-right">
+                                        {branchScan && (
+                                          <span
+                                            className={`rs-activity-status ${getStatusBadgeClass(branchScan.status)}`}
+                                          >
+                                            {formatStatusLabel(branchScan.status)}
+                                          </span>
+                                        )}
+                                        <span className="rs-activity-meta">
+                                          {branch.scans.length}{' '}
+                                          {branch.scans.length === 1 ? 'scan' : 'scans'}
+                                        </span>
+                                      </span>
+                                    </div>
+                                  );
+                                })
+                              ) : (
+                                <div className="rs-activity-branch-row">
+                                  <span className="rs-activity-branch-name">
+                                    {repo.default_branch}
+                                  </span>
+                                  <span className="rs-activity-meta">No scans yet</span>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </section>
+            </div>
+          )}
+
           {activeTab === 'integrations' && (
             <section
               className="rs-integrations-page"

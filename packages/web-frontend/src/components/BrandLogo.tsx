@@ -1,15 +1,10 @@
-export interface BrandLogoProps {
-  className?: string;
-}
-
-export function BrandLogo({ className = '' }: BrandLogoProps) {
+export function BrandLogo({ className = '' }: { className?: string }) {
   return (
-    <div className={className ? `rs-brand-box ${className}` : 'rs-brand-box'}>
+    <div className={`rs-brand-box ${className}`.trim()}>
       <svg
         className="rs-brand-emblem"
         viewBox="0 0 40 40"
         fill="none"
-        xmlns="http://www.w3.org/2000/svg"
         aria-hidden="true"
       >
         <defs>

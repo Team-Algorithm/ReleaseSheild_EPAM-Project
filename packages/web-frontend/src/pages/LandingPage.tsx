@@ -62,8 +62,8 @@ export function LandingPage() {
           </a>
 
           <nav className="rs-nav-links" aria-label="Primary navigation">
-            <button type="button" className="rs-nav-link" onClick={onNavigateDashboard}>
-              Dashboard
+            <button type="button" className="rs-nav-link" onClick={() => navigate('/')}>
+              Home
             </button>
             <button type="button" className="rs-nav-link" onClick={handleOpenDocs}>
               Documentation
@@ -129,9 +129,9 @@ export function LandingPage() {
               <button
                 type="button"
                 className="rs-btn-primary"
-                onClick={onNavigateDashboard}
+                onClick={onNavigateSignIn}
               >
-                Open Dashboard
+                Start with us
               </button>
               <button
                 type="button"

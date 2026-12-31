@@ -129,7 +129,6 @@ export function DashboardPage() {
   }
 
   const displayName = user.name || user.username;
-  const firstName = displayName.split(/\s+/)[0];
   const initials = getInitials(user);
   const avatarUrl = user.avatar_url?.trim() || null;
   const showAvatar = Boolean(avatarUrl && failedAvatarUrl !== avatarUrl);
@@ -147,8 +146,6 @@ export function DashboardPage() {
           >
             <BrandLogo className="rs-dash-brand-box" />
           </button>
-
-          <span className="rs-dash-greeting">Hello, {firstName}!</span>
         </div>
 
         <div className="rs-dash-toolbar">
@@ -392,6 +389,26 @@ export function DashboardPage() {
         </div>
       </header>
 
+      {/* Page Title Row (between topbar and sidebar) */}
+      <div className="rs-dash-title-row">
+        <h1 className="rs-dash-page-title">Your Dashboard</h1>
+        <nav className="rs-dash-breadcrumb" aria-label="Breadcrumb">
+          <button
+            type="button"
+            className="rs-dash-breadcrumb-link"
+            onClick={() => navigate('/')}
+          >
+            Home
+          </button>
+          <span className="rs-dash-breadcrumb-sep" aria-hidden="true">
+            &gt;
+          </span>
+          <span className="rs-dash-breadcrumb-current">
+            {activeTab === 'integrations' ? 'Integrations' : 'Overview'}
+          </span>
+        </nav>
+      </div>
+
       {/* Body below header: collapsible hover sidebar + main canvas */}
       <div className="rs-dash-body">
         <aside
@@ -513,7 +530,7 @@ export function DashboardPage() {
               type="button"
               className={`rs-dash-nav-item ${activeTab === 'dashboard' ? 'active' : ''}`}
               onClick={() => setActiveTab('dashboard')}
-              title="Dashboard"
+              title="Overview"
             >
               <svg
                 className="rs-dash-nav-icon"
@@ -532,7 +549,7 @@ export function DashboardPage() {
                 <rect x="14" y="14" width="7" height="7" rx="1" />
                 <rect x="3" y="14" width="7" height="7" rx="1" />
               </svg>
-              <span className="rs-dash-label">Dashboard</span>
+              <span className="rs-dash-label">Overview</span>
             </button>
           </nav>
         </aside>

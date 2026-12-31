@@ -964,6 +964,50 @@ a {
       #ebecfe 100%);
 }
 
+.rs-dash-title-row {
+  padding: 16px 20px 24px 24px;
+}
+
+.rs-dash-page-title {
+  margin: 0;
+  font-size: clamp(1.5rem, 2.6vw, 2rem);
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  color: #ffffff;
+}
+
+.rs-dash-breadcrumb {
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.88rem;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.rs-dash-breadcrumb-link {
+  background: none;
+  border: none;
+  padding: 0;
+  color: #ffffff;
+  font-size: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.rs-dash-breadcrumb-link:hover {
+  text-decoration: underline;
+}
+
+.rs-dash-breadcrumb-sep {
+  opacity: 0.7;
+}
+
+.rs-dash-breadcrumb-current {
+  color: rgba(255, 255, 255, 0.65);
+}
+
 .rs-dash-body {
   flex: 1 1 auto;
   min-height: 0;
@@ -974,9 +1018,7 @@ a {
 
 .rs-dash-sidebar {
   width: 100%;
-  background: rgba(255, 255, 255, 0.12);
-  backdrop-filter: blur(12px);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.18);
+  background: transparent;
   color: #f4f4f8;
   padding: 12px 16px;
   display: flex;
@@ -1588,6 +1630,10 @@ a {
     display: block;
   }
 
+  .rs-dash-title-row {
+    padding: 20px 28px 28px 96px;
+  }
+
   .rs-dash-body {
     flex-direction: row;
   }
@@ -1602,9 +1648,10 @@ a {
     padding: 16px 12px;
     gap: 14px;
     border-bottom: none;
-    border-right: 1px solid rgba(255, 255, 255, 0.18);
+    border-right: none;
+    background: transparent;
     overflow: hidden;
-    transition: width 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
+    transition: width 0.2s ease, background-color 0.2s ease, backdrop-filter 0.2s ease;
   }
 
   .rs-dash-sidebar .rs-dash-label {
@@ -1616,8 +1663,9 @@ a {
   .rs-dash-sidebar:focus-within {
     width: 240px;
     overflow: visible;
-    background: rgba(74, 78, 146, 0.94);
-    box-shadow: 8px 0 28px rgba(42, 46, 102, 0.26);
+    background: transparent;
+    backdrop-filter: none;
+    box-shadow: none;
   }
 
   .rs-dash-sidebar:hover .rs-dash-label,

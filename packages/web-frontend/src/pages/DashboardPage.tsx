@@ -53,7 +53,7 @@ export function DashboardPage() {
             <BrandLogo className="rs-dash-brand-box" />
           </button>
 
-          <span className="rs-dash-greeting">Hello, Tejal!</span>
+          <span className="rs-dash-greeting">Hello!</span>
         </div>
 
         <div className="rs-dash-toolbar">
@@ -163,19 +163,15 @@ export function DashboardPage() {
               aria-expanded={profileOpen}
               aria-haspopup="menu"
               aria-label="Open profile menu"
-            >
-              TM
-            </button>
+            />
 
             {profileOpen && (
               <div className="rs-dash-profile-menu" role="menu">
                 <div className="rs-dash-profile-header">
-                  <div className="rs-dash-profile-avatar-lg">TM</div>
+                  <div className="rs-dash-profile-avatar-lg" />
                   <div className="rs-dash-profile-meta">
-                    <div className="rs-dash-profile-name">Tejal Mishra</div>
-                    <div className="rs-dash-profile-email">
-                      tejalmishra1@gmail.com
-                    </div>
+                    <div className="rs-dash-profile-name" />
+                    <div className="rs-dash-profile-email" />
                   </div>
                 </div>
 

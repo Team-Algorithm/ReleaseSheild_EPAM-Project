@@ -35,6 +35,7 @@ export function DashboardPage() {
   const [authLoading, setAuthLoading] = useState(true);
   const [authError, setAuthError] = useState('');
   const [logoutError, setLogoutError] = useState('');
+  const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
 
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
   const [selectedSpace, setSelectedSpace] = useState('My space');
@@ -130,6 +131,8 @@ export function DashboardPage() {
   const displayName = user.name || user.username;
   const firstName = displayName.split(/\s+/)[0];
   const initials = getInitials(user);
+  const avatarUrl = user.avatar_url?.trim() || null;
+  const showAvatar = Boolean(avatarUrl && failedAvatarUrl !== avatarUrl);
 
   return (
     <div className="rs-dash-layout">
@@ -256,13 +259,35 @@ export function DashboardPage() {
               aria-haspopup="menu"
               aria-label="Open profile menu"
             >
-              {initials}
+              {showAvatar && avatarUrl ? (
+                <img
+                  src={avatarUrl}
+                  alt=""
+                  className="rs-dash-avatar-img"
+                  referrerPolicy="no-referrer"
+                  onError={() => setFailedAvatarUrl(avatarUrl)}
+                />
+              ) : (
+                initials
+              )}
             </button>
 
             {profileOpen && (
               <div className="rs-dash-profile-menu" role="menu">
                 <div className="rs-dash-profile-header">
-                  <div className="rs-dash-profile-avatar-lg">{initials}</div>
+                  <div className="rs-dash-profile-avatar-lg">
+                    {showAvatar && avatarUrl ? (
+                      <img
+                        src={avatarUrl}
+                        alt=""
+                        className="rs-dash-avatar-img"
+                        referrerPolicy="no-referrer"
+                        onError={() => setFailedAvatarUrl(avatarUrl)}
+                      />
+                    ) : (
+                      initials
+                    )}
+                  </div>
                   <div className="rs-dash-profile-meta">
                     <div className="rs-dash-profile-name">{displayName}</div>
                     <div className="rs-dash-profile-email">

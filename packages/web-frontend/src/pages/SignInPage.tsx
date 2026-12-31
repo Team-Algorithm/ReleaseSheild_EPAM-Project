@@ -1,11 +1,13 @@
+import { useNavigate } from 'react-router-dom';
+import { GITHUB_LOGIN_URL } from '../api/auth';
 import { BrandLogo } from '../components/BrandLogo';
 
-export interface SignInPageProps {
-  onBack: () => void;
-}
+export function SignInPage() {
+  const navigate = useNavigate();
 
-export function SignInPage({ onBack }: SignInPageProps) {
-  const handleGitHubSignIn = () => {};
+  const handleGitHubSignIn = () => {
+    window.location.href = GITHUB_LOGIN_URL;
+  };
 
   return (
     <div className="rs-signin-layout">
@@ -15,7 +17,7 @@ export function SignInPage({ onBack }: SignInPageProps) {
             <button
               type="button"
               className="rs-brand rs-signin-brand-btn"
-              onClick={onBack}
+              onClick={() => navigate('/')}
               aria-label="Back to releaseshield home"
             >
               <BrandLogo />

@@ -1,12 +1,23 @@
 import { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+  fetchCurrentUser,
+  logoutUser,
+  type AuthUser,
+  type UserOrganization,
+} from '../api/auth';
 import { BrandLogo } from '../components/BrandLogo';
 
-export interface DashboardPageProps {
-  onNavigateHome: () => void;
-  onLogout: () => void;
-}
-
 type DashboardTab = 'dashboard' | 'integrations';
+
+function getInitials(user: AuthUser): string {
+  const display = (user.name || user.username).trim();
+  const parts = display.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  }
+  return display.slice(0, 2).toUpperCase();
+}
 
 function generateCliCode(): string {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -17,10 +28,14 @@ function generateCliCode(): string {
   return `RS-CLI-${part1}-${part2}`;
 }
 
-export function DashboardPage({
-  onNavigateHome,
-  onLogout,
-}: DashboardPageProps) {
+export function DashboardPage() {
+  const navigate = useNavigate();
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [organizations, setOrganizations] = useState<UserOrganization[]>([]);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [authError, setAuthError] = useState('');
+  const [logoutError, setLogoutError] = useState('');
+
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
   const [selectedSpace, setSelectedSpace] = useState('My space');
   const [profileOpen, setProfileOpen] = useState(false);
@@ -29,6 +44,37 @@ export function DashboardPage({
 
   const workspaceRef = useRef<HTMLDivElement>(null);
   const profileRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadSession() {
+      try {
+        const data = await fetchCurrentUser();
+        if (cancelled) return;
+
+        if (!data) {
+          navigate('/signin', { replace: true });
+          return;
+        }
+
+        setUser(data.user);
+        setOrganizations(data.organizations);
+      } catch (err) {
+        if (cancelled) return;
+        setAuthError(err instanceof Error ? err.message : 'Unable to verify session');
+      } finally {
+        if (!cancelled) {
+          setAuthLoading(false);
+        }
+      }
+    }
+
+    loadSession();
+    return () => {
+      cancelled = true;
+    };
+  }, [navigate]);
 
   useEffect(() => {
     const handleOutsideClick = (event: MouseEvent) => {
@@ -45,6 +91,46 @@ export function DashboardPage({
     return () => document.removeEventListener('mousedown', handleOutsideClick);
   }, []);
 
+  const handleLogout = async () => {
+    setLogoutError('');
+    try {
+      await logoutUser();
+      setProfileOpen(false);
+      navigate('/', { replace: true });
+    } catch (err) {
+      setLogoutError(err instanceof Error ? err.message : 'Failed to log out');
+    }
+  };
+
+  if (authLoading) {
+    return (
+      <div className="rs-dash-canvas" style={{ minHeight: '100vh', display: 'grid', placeItems: 'center' }}>
+        <p>Loading your dashboard...</p>
+      </div>
+    );
+  }
+
+  if (authError || !user) {
+    return (
+      <div className="rs-dash-canvas" style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', textAlign: 'center', gap: 12 }}>
+        <div>
+          <p>{authError || 'Could not load your account.'}</p>
+          <button
+            type="button"
+            className="rs-btn-primary"
+            onClick={() => navigate('/signin')}
+          >
+            Back to Sign in
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const displayName = user.name || user.username;
+  const firstName = displayName.split(/\s+/)[0];
+  const initials = getInitials(user);
+
   return (
     <div className="rs-dash-layout">
       {/* Left Sidebar */}
@@ -53,14 +139,14 @@ export function DashboardPage({
           <button
             type="button"
             className="rs-dash-logo-btn"
-            onClick={onNavigateHome}
+            onClick={() => navigate('/')}
             aria-label="releaseshield home"
           >
             <BrandLogo className="rs-dash-brand-box" />
           </button>
         </div>
 
-        {/* Workspace Dropdown (only My space & Create team) */}
+        {/* Workspace Dropdown */}
         <div className="rs-dash-space-wrap" ref={workspaceRef}>
           <button
             type="button"
@@ -100,6 +186,22 @@ export function DashboardPage({
               >
                 <span>My space</span>
               </button>
+              {organizations.map((org) => (
+                <button
+                  key={org.organisation_id}
+                  type="button"
+                  role="menuitem"
+                  className={`rs-dash-space-item ${
+                    selectedSpace === org.name ? 'active' : ''
+                  }`}
+                  onClick={() => {
+                    setSelectedSpace(org.name);
+                    setWorkspaceOpen(false);
+                  }}
+                >
+                  <span>{org.name}</span>
+                </button>
+              ))}
               <button
                 type="button"
                 role="menuitem"
@@ -160,7 +262,7 @@ export function DashboardPage({
       {/* Main White Dashboard */}
       <div className="rs-dash-main">
         <header className="rs-dash-topbar">
-          <span className="rs-dash-greeting">Hello, Tejal!</span>
+          <span className="rs-dash-greeting">Hello, {firstName}!</span>
 
           <div className="rs-dash-toolbar">
             <button
@@ -188,7 +290,7 @@ export function DashboardPage({
             <button
               type="button"
               className="rs-dash-docs-btn"
-              onClick={onNavigateHome}
+              onClick={() => navigate('/')}
             >
               Docs
             </button>
@@ -270,17 +372,17 @@ export function DashboardPage({
                 aria-haspopup="menu"
                 aria-label="Open profile menu"
               >
-                TM
+                {initials}
               </button>
 
               {profileOpen && (
                 <div className="rs-dash-profile-menu" role="menu">
                   <div className="rs-dash-profile-header">
-                    <div className="rs-dash-profile-avatar-lg">TM</div>
+                    <div className="rs-dash-profile-avatar-lg">{initials}</div>
                     <div className="rs-dash-profile-meta">
-                      <div className="rs-dash-profile-name">Tejal Mishra</div>
+                      <div className="rs-dash-profile-name">{displayName}</div>
                       <div className="rs-dash-profile-email">
-                        tejalmishra1@gmail.com
+                        {user.email || `@${user.username}`}
                       </div>
                     </div>
                   </div>
@@ -365,13 +467,15 @@ export function DashboardPage({
                       type="button"
                       role="menuitem"
                       className="rs-dash-profile-item logout"
-                      onClick={() => {
-                        setProfileOpen(false);
-                        onLogout();
-                      }}
+                      onClick={handleLogout}
                     >
                       <span>Logout</span>
                     </button>
+                    {logoutError && (
+                      <p style={{ margin: '6px 12px', fontSize: '0.8rem', color: '#dc2626' }}>
+                        {logoutError}
+                      </p>
+                    )}
                   </div>
                 </div>
               )}

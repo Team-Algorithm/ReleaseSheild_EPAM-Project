@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { BrandLogo } from '../components/BrandLogo';
 import {
   CAPABILITIES,
@@ -33,18 +34,14 @@ const METRICS = [
   },
 ];
 
-export interface LandingPageProps {
-  onNavigateSignIn: () => void;
-  onNavigateDashboard: () => void;
-}
-
-export function LandingPage({
-  onNavigateSignIn,
-  onNavigateDashboard,
-}: LandingPageProps) {
+export function LandingPage() {
+  const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState<HeroTabKey>('scan');
   const [selectedStageId, setSelectedStageId] = useState(PIPELINE_STAGES[0].id);
   const [selectedCapId, setSelectedCapId] = useState(CAPABILITIES[0].id);
+
+  const onNavigateDashboard = () => navigate('/dashboard');
+  const onNavigateSignIn = () => navigate('/signin');
 
   const currentStage =
     PIPELINE_STAGES.find((stage) => stage.id === selectedStageId) ??

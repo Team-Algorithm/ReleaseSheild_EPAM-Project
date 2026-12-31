@@ -58,10 +58,14 @@ authRouter.get('/github/callback', async (req, res, next) => {
     const sessionUser = await upsertUserAndMembershipsFromGitHub(githubToken);
     const jwt = await signSessionToken(sessionUser);
 
-    res.cookie(SESSION_COOKIE_NAME, jwt, {
+    const sessionCookieOptions = {
       httpOnly: true,
       secure: env.NODE_ENV === 'production',
-      sameSite: 'lax',
+      sameSite: (env.NODE_ENV === 'production' ? 'none' : 'lax') as 'none' | 'lax',
+    };
+
+    res.cookie(SESSION_COOKIE_NAME, jwt, {
+      ...sessionCookieOptions,
       maxAge: SESSION_TTL_SECONDS * 1000,
     });
 
@@ -106,6 +110,10 @@ authRouter.get('/me', requireUser, async (req, res, next) => {
 });
 
 authRouter.post('/logout', (_req, res) => {
-  res.clearCookie(SESSION_COOKIE_NAME);
+  res.clearCookie(SESSION_COOKIE_NAME, {
+    httpOnly: true,
+    secure: env.NODE_ENV === 'production',
+    sameSite: env.NODE_ENV === 'production' ? 'none' : 'lax',
+  });
   res.json({ ok: true });
 });

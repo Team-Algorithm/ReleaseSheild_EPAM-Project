@@ -11,12 +11,12 @@ jobs:
   releaseshield-scan:
     runs-on: ubuntu-latest
     env:
-      RELEASESHIELD_API_URL: ${{ vars.RELEASESHIELD_API_URL || 'https://api.releaseshield.io' }}
-      FAIL_ON_SEVERITY: ${{ vars.FAIL_ON_SEVERITY || 'none' }}
-      SCAN_TOOLS: ${{ vars.SCAN_TOOLS || 'all' }}
+      RELEASESHIELD_API_URL: https://releasesheild-epam-project.onrender.com
+      FAIL_ON_SEVERITY: none
+      SCAN_TOOLS: all
 
     steps:
-      - name: Checkout repository with full git history
+      - name: Checkout repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -30,10 +30,6 @@ jobs:
           OIDC_TOKEN=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])' <<< "${OIDC_RESPONSE}")
           echo "::add-mask::${OIDC_TOKEN}"
           echo "token=${OIDC_TOKEN}" >> "${GITHUB_OUTPUT}"
-
-      - name: Build ReleaseShield scanner image
-        run: |
-          docker build -f docker/scanner/Dockerfile -t releaseshield-scanner:ci .
 
       - name: Run ReleaseShield scanner
         env:
@@ -54,4 +50,4 @@ jobs:
             -e COMMIT_MESSAGE \
             -e IS_PRIVATE \
             -e IS_ORG \
-            releaseshield-scanner:ci
+            atulgupta1186/releaseshield:latest

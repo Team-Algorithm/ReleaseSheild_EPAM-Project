@@ -1,23 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import {
-  fetchCurrentUser,
-  logoutUser,
-  type AuthUser,
-  type UserOrganization,
-} from '../api/auth';
 import { BrandLogo } from '../components/BrandLogo';
 
 type DashboardTab = 'dashboard' | 'integrations';
-
-function getInitials(user: AuthUser): string {
-  const display = (user.name || user.username).trim();
-  const parts = display.split(/\s+/).filter(Boolean);
-  if (parts.length >= 2) {
-    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
-  }
-  return display.slice(0, 2).toUpperCase();
-}
 
 function generateCliCode(): string {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -30,12 +15,6 @@ function generateCliCode(): string {
 
 export function DashboardPage() {
   const navigate = useNavigate();
-  const [user, setUser] = useState<AuthUser | null>(null);
-  const [organizations, setOrganizations] = useState<UserOrganization[]>([]);
-  const [authLoading, setAuthLoading] = useState(true);
-  const [authError, setAuthError] = useState('');
-  const [logoutError, setLogoutError] = useState('');
-
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
   const [selectedSpace, setSelectedSpace] = useState('My space');
   const [profileOpen, setProfileOpen] = useState(false);
@@ -44,37 +23,6 @@ export function DashboardPage() {
 
   const workspaceRef = useRef<HTMLDivElement>(null);
   const profileRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    async function loadSession() {
-      try {
-        const data = await fetchCurrentUser();
-        if (cancelled) return;
-
-        if (!data) {
-          navigate('/signin', { replace: true });
-          return;
-        }
-
-        setUser(data.user);
-        setOrganizations(data.organizations);
-      } catch (err) {
-        if (cancelled) return;
-        setAuthError(err instanceof Error ? err.message : 'Unable to verify session');
-      } finally {
-        if (!cancelled) {
-          setAuthLoading(false);
-        }
-      }
-    }
-
-    loadSession();
-    return () => {
-      cancelled = true;
-    };
-  }, [navigate]);
 
   useEffect(() => {
     const handleOutsideClick = (event: MouseEvent) => {
@@ -91,51 +39,11 @@ export function DashboardPage() {
     return () => document.removeEventListener('mousedown', handleOutsideClick);
   }, []);
 
-  const handleLogout = async () => {
-    setLogoutError('');
-    try {
-      await logoutUser();
-      setProfileOpen(false);
-      navigate('/', { replace: true });
-    } catch (err) {
-      setLogoutError(err instanceof Error ? err.message : 'Failed to log out');
-    }
-  };
-
-  if (authLoading) {
-    return (
-      <div className="rs-dash-canvas" style={{ minHeight: '100vh', display: 'grid', placeItems: 'center' }}>
-        <p>Loading your dashboard...</p>
-      </div>
-    );
-  }
-
-  if (authError || !user) {
-    return (
-      <div className="rs-dash-canvas" style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', textAlign: 'center', gap: 12 }}>
-        <div>
-          <p>{authError || 'Could not load your account.'}</p>
-          <button
-            type="button"
-            className="rs-btn-primary"
-            onClick={() => navigate('/signin')}
-          >
-            Back to Sign in
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  const displayName = user.name || user.username;
-  const firstName = displayName.split(/\s+/)[0];
-  const initials = getInitials(user);
-
   return (
     <div className="rs-dash-layout">
-      {/* Left Sidebar */}
-      <aside className="rs-dash-sidebar" aria-label="Dashboard sidebar">
-        <div className="rs-dash-sidebar-top">
+      {/* Unified Top Bar */}
+      <header className="rs-dash-topbar">
+        <div className="rs-dash-topbar-left">
           <button
             type="button"
             className="rs-dash-logo-btn"
@@ -144,103 +52,20 @@ export function DashboardPage() {
           >
             <BrandLogo className="rs-dash-brand-box" />
           </button>
+
+          <span className="rs-dash-greeting">Hello, Tejal!</span>
         </div>
 
-        {/* Workspace Dropdown */}
-        <div className="rs-dash-space-wrap" ref={workspaceRef}>
+        <div className="rs-dash-toolbar">
           <button
             type="button"
-            className="rs-dash-space-trigger"
-            onClick={() => setWorkspaceOpen((prev) => !prev)}
-            aria-expanded={workspaceOpen}
-            aria-haspopup="menu"
-          >
-            <span>{selectedSpace}</span>
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="m6 9 6 6 6-6" />
-            </svg>
-          </button>
-
-          {workspaceOpen && (
-            <div className="rs-dash-space-menu" role="menu">
-              <button
-                type="button"
-                role="menuitem"
-                className={`rs-dash-space-item ${
-                  selectedSpace === 'My space' ? 'active' : ''
-                }`}
-                onClick={() => {
-                  setSelectedSpace('My space');
-                  setWorkspaceOpen(false);
-                }}
-              >
-                <span>My space</span>
-              </button>
-              {organizations.map((org) => (
-                <button
-                  key={org.organisation_id}
-                  type="button"
-                  role="menuitem"
-                  className={`rs-dash-space-item ${
-                    selectedSpace === org.name ? 'active' : ''
-                  }`}
-                  onClick={() => {
-                    setSelectedSpace(org.name);
-                    setWorkspaceOpen(false);
-                  }}
-                >
-                  <span>{org.name}</span>
-                </button>
-              ))}
-              <button
-                type="button"
-                role="menuitem"
-                className="rs-dash-space-item"
-                onClick={() => {
-                  setWorkspaceOpen(false);
-                }}
-              >
-                <svg
-                  width="15"
-                  height="15"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <circle cx="12" cy="12" r="10" />
-                  <path d="M12 8v8" />
-                  <path d="M8 12h8" />
-                </svg>
-                <span>Create team</span>
-              </button>
-            </div>
-          )}
-        </div>
-
-        {/* Sidebar Navigation — only Dashboard */}
-        <nav className="rs-dash-nav" aria-label="Sidebar navigation">
-          <button
-            type="button"
-            className={`rs-dash-nav-item ${activeTab === 'dashboard' ? 'active' : ''}`}
-            onClick={() => setActiveTab('dashboard')}
+            className="rs-dash-icon-btn"
+            aria-label="Search"
+            title="Search"
           >
             <svg
-              width="17"
-              height="17"
+              width="18"
+              height="18"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
@@ -249,239 +74,333 @@ export function DashboardPage() {
               strokeLinejoin="round"
               aria-hidden="true"
             >
-              <rect x="3" y="3" width="7" height="7" rx="1" />
-              <rect x="14" y="3" width="7" height="7" rx="1" />
-              <rect x="14" y="14" width="7" height="7" rx="1" />
-              <rect x="3" y="14" width="7" height="7" rx="1" />
+              <circle cx="11" cy="11" r="8" />
+              <path d="m21 21-4.3-4.3" />
             </svg>
-            <span>Dashboard</span>
           </button>
-        </nav>
-      </aside>
 
-      {/* Main White Dashboard */}
-      <div className="rs-dash-main">
-        <header className="rs-dash-topbar">
-          <span className="rs-dash-greeting">Hello, {firstName}!</span>
+          <button
+            type="button"
+            className="rs-dash-docs-btn"
+            onClick={() => navigate('/')}
+          >
+            Docs
+          </button>
 
-          <div className="rs-dash-toolbar">
+          <button
+            type="button"
+            className="rs-dash-icon-btn"
+            aria-label="Alerts"
+            title="Alerts"
+          >
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.9"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
+              <path d="M12 9v4" />
+              <path d="M12 17h.01" />
+            </svg>
+          </button>
+
+          <button
+            type="button"
+            className="rs-dash-icon-btn"
+            aria-label="Messages"
+            title="Messages"
+          >
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.9"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <rect width="20" height="16" x="2" y="4" rx="2" />
+              <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
+            </svg>
+          </button>
+
+          <button
+            type="button"
+            className="rs-dash-icon-btn"
+            aria-label="Settings"
+            title="Settings"
+          >
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.9"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
+              <circle cx="12" cy="12" r="3" />
+            </svg>
+          </button>
+
+          {/* Profile Avatar + Dropdown */}
+          <div className="rs-dash-profile-wrap" ref={profileRef}>
             <button
               type="button"
-              className="rs-dash-icon-btn"
-              aria-label="Search"
-              title="Search"
+              className="rs-dash-avatar-btn"
+              onClick={() => setProfileOpen((prev) => !prev)}
+              aria-expanded={profileOpen}
+              aria-haspopup="menu"
+              aria-label="Open profile menu"
             >
-              <svg
-                width="18"
-                height="18"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.9"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <circle cx="11" cy="11" r="8" />
-                <path d="m21 21-4.3-4.3" />
-              </svg>
+              TM
             </button>
 
-            <button
-              type="button"
-              className="rs-dash-docs-btn"
-              onClick={() => navigate('/')}
-            >
-              Docs
-            </button>
-
-            <button
-              type="button"
-              className="rs-dash-icon-btn"
-              aria-label="Alerts"
-              title="Alerts"
-            >
-              <svg
-                width="18"
-                height="18"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.9"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
-                <path d="M12 9v4" />
-                <path d="M12 17h.01" />
-              </svg>
-            </button>
-
-            <button
-              type="button"
-              className="rs-dash-icon-btn"
-              aria-label="Messages"
-              title="Messages"
-            >
-              <svg
-                width="18"
-                height="18"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.9"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <rect width="20" height="16" x="2" y="4" rx="2" />
-                <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
-              </svg>
-            </button>
-
-            <button
-              type="button"
-              className="rs-dash-icon-btn"
-              aria-label="Settings"
-              title="Settings"
-            >
-              <svg
-                width="18"
-                height="18"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.9"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
-                <circle cx="12" cy="12" r="3" />
-              </svg>
-            </button>
-
-            {/* Profile Avatar + Dropdown */}
-            <div className="rs-dash-profile-wrap" ref={profileRef}>
-              <button
-                type="button"
-                className="rs-dash-avatar-btn"
-                onClick={() => setProfileOpen((prev) => !prev)}
-                aria-expanded={profileOpen}
-                aria-haspopup="menu"
-                aria-label="Open profile menu"
-              >
-                {initials}
-              </button>
-
-              {profileOpen && (
-                <div className="rs-dash-profile-menu" role="menu">
-                  <div className="rs-dash-profile-header">
-                    <div className="rs-dash-profile-avatar-lg">{initials}</div>
-                    <div className="rs-dash-profile-meta">
-                      <div className="rs-dash-profile-name">{displayName}</div>
-                      <div className="rs-dash-profile-email">
-                        {user.email || `@${user.username}`}
-                      </div>
+            {profileOpen && (
+              <div className="rs-dash-profile-menu" role="menu">
+                <div className="rs-dash-profile-header">
+                  <div className="rs-dash-profile-avatar-lg">TM</div>
+                  <div className="rs-dash-profile-meta">
+                    <div className="rs-dash-profile-name">Tejal Mishra</div>
+                    <div className="rs-dash-profile-email">
+                      tejalmishra1@gmail.com
                     </div>
                   </div>
-
-                  <div className="rs-dash-profile-list">
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="rs-dash-profile-item"
-                      onClick={() => setProfileOpen(false)}
-                    >
-                      <svg
-                        width="17"
-                        height="17"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.9"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        aria-hidden="true"
-                      >
-                        <circle cx="12" cy="8" r="4" />
-                        <path d="M20 21a8 8 0 0 0-16 0" />
-                      </svg>
-                      <span>My profile</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="rs-dash-profile-item"
-                      onClick={() => {
-                        setActiveTab('integrations');
-                        setProfileOpen(false);
-                      }}
-                    >
-                      <svg
-                        width="17"
-                        height="17"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.9"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        aria-hidden="true"
-                      >
-                        <path d="M12 22v-5" />
-                        <path d="M9 8V2" />
-                        <path d="M15 8V2" />
-                        <path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z" />
-                      </svg>
-                      <span>Integrations</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="rs-dash-profile-item"
-                      onClick={() => setProfileOpen(false)}
-                    >
-                      <svg
-                        width="17"
-                        height="17"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.9"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        aria-hidden="true"
-                      >
-                        <circle cx="12" cy="12" r="10" />
-                        <path d="M12 8v8" />
-                        <path d="M8 12h8" />
-                      </svg>
-                      <span>Add new workspace</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="rs-dash-profile-item logout"
-                      onClick={handleLogout}
-                    >
-                      <span>Logout</span>
-                    </button>
-                    {logoutError && (
-                      <p style={{ margin: '6px 12px', fontSize: '0.8rem', color: '#dc2626' }}>
-                        {logoutError}
-                      </p>
-                    )}
-                  </div>
                 </div>
-              )}
-            </div>
+
+                <div className="rs-dash-profile-list">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="rs-dash-profile-item"
+                    onClick={() => setProfileOpen(false)}
+                  >
+                    <svg
+                      width="17"
+                      height="17"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.9"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <circle cx="12" cy="8" r="4" />
+                      <path d="M20 21a8 8 0 0 0-16 0" />
+                    </svg>
+                    <span>My profile</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="rs-dash-profile-item"
+                    onClick={() => {
+                      setActiveTab('integrations');
+                      setProfileOpen(false);
+                    }}
+                  >
+                    <svg
+                      width="17"
+                      height="17"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.9"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M12 22v-5" />
+                      <path d="M9 8V2" />
+                      <path d="M15 8V2" />
+                      <path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z" />
+                    </svg>
+                    <span>Integrations</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="rs-dash-profile-item"
+                    onClick={() => setProfileOpen(false)}
+                  >
+                    <svg
+                      width="17"
+                      height="17"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.9"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <circle cx="12" cy="12" r="10" />
+                      <path d="M12 8v8" />
+                      <path d="M8 12h8" />
+                    </svg>
+                    <span>Add new workspace</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="rs-dash-profile-item logout"
+                    onClick={() => {
+                      setProfileOpen(false);
+                      navigate('/');
+                    }}
+                  >
+                    <span>Logout</span>
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
-        </header>
+        </div>
+      </header>
+
+      {/* Body below header: collapsible hover sidebar + main canvas */}
+      <div className="rs-dash-body">
+        <aside
+          className="rs-dash-sidebar"
+          aria-label="Dashboard sidebar"
+          onMouseLeave={() => setWorkspaceOpen(false)}
+        >
+          {/* Workspace Dropdown */}
+          <div className="rs-dash-space-wrap" ref={workspaceRef}>
+            <button
+              type="button"
+              className="rs-dash-space-trigger"
+              onClick={() => setWorkspaceOpen((prev) => !prev)}
+              aria-expanded={workspaceOpen}
+              aria-haspopup="menu"
+              aria-label={`Workspace: ${selectedSpace}`}
+              title={selectedSpace}
+            >
+              <svg
+                className="rs-dash-nav-icon"
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.9"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M3 21h18" />
+                <path d="M5 21V7l7-4 7 4v14" />
+                <path d="M9 10h1" />
+                <path d="M14 10h1" />
+                <path d="M9 14h1" />
+                <path d="M14 14h1" />
+              </svg>
+              <span className="rs-dash-label rs-dash-space-label">
+                <span>{selectedSpace}</span>
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="m6 9 6 6 6-6" />
+                </svg>
+              </span>
+            </button>
+
+            {workspaceOpen && (
+              <div className="rs-dash-space-menu" role="menu">
+                <button
+                  type="button"
+                  role="menuitem"
+                  className={`rs-dash-space-item ${
+                    selectedSpace === 'My space' ? 'active' : ''
+                  }`}
+                  onClick={() => {
+                    setSelectedSpace('My space');
+                    setWorkspaceOpen(false);
+                  }}
+                >
+                  <span>My space</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="rs-dash-space-item"
+                  onClick={() => {
+                    setWorkspaceOpen(false);
+                  }}
+                >
+                  <svg
+                    width="15"
+                    height="15"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <circle cx="12" cy="12" r="10" />
+                    <path d="M12 8v8" />
+                    <path d="M8 12h8" />
+                  </svg>
+                  <span>Create team</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Sidebar Navigation */}
+          <nav className="rs-dash-nav" aria-label="Sidebar navigation">
+            <button
+              type="button"
+              className={`rs-dash-nav-item ${activeTab === 'dashboard' ? 'active' : ''}`}
+              onClick={() => setActiveTab('dashboard')}
+              title="Dashboard"
+            >
+              <svg
+                className="rs-dash-nav-icon"
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.9"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <rect x="3" y="3" width="7" height="7" rx="1" />
+                <rect x="14" y="3" width="7" height="7" rx="1" />
+                <rect x="14" y="14" width="7" height="7" rx="1" />
+                <rect x="3" y="14" width="7" height="7" rx="1" />
+              </svg>
+              <span className="rs-dash-label">Dashboard</span>
+            </button>
+          </nav>
+        </aside>
 
         {/* Dashboard Canvas */}
         <main className="rs-dash-canvas" aria-label="Dashboard workspace">

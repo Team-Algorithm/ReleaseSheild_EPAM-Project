@@ -1,0 +1,57 @@
+name: ReleaseShield Security Scan
+
+on:
+  push:
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  releaseshield-scan:
+    runs-on: ubuntu-latest
+    env:
+      RELEASESHIELD_API_URL: ${{ vars.RELEASESHIELD_API_URL || 'https://api.releaseshield.io' }}
+      FAIL_ON_SEVERITY: ${{ vars.FAIL_ON_SEVERITY || 'none' }}
+      SCAN_TOOLS: ${{ vars.SCAN_TOOLS || 'all' }}
+
+    steps:
+      - name: Checkout repository with full git history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Request GitHub OIDC token
+        id: oidc
+        shell: bash
+        run: |
+          OIDC_RESPONSE=$(curl -sSf -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=${RELEASESHIELD_API_URL}")
+          OIDC_TOKEN=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["value"])' <<< "${OIDC_RESPONSE}")
+          echo "::add-mask::${OIDC_TOKEN}"
+          echo "token=${OIDC_TOKEN}" >> "${GITHUB_OUTPUT}"
+
+      - name: Build ReleaseShield scanner image
+        run: |
+          docker build -f docker/scanner/Dockerfile -t releaseshield-scanner:ci .
+
+      - name: Run ReleaseShield scanner
+        env:
+          OIDC_TOKEN: ${{ steps.oidc.outputs.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+          IS_PRIVATE: ${{ github.event.repository.private }}
+          IS_ORG: ${{ github.event.repository.owner.type == 'Organization' }}
+        run: |
+          docker run --rm \
+            -v "${{ github.workspace }}:/workspace:ro" \
+            -e RELEASESHIELD_API_URL \
+            -e OIDC_TOKEN \
+            -e FAIL_ON_SEVERITY \
+            -e SCAN_TOOLS \
+            -e GITHUB_REF_NAME="${{ github.ref_name }}" \
+            -e DEFAULT_BRANCH \
+            -e COMMIT_MESSAGE \
+            -e IS_PRIVATE \
+            -e IS_ORG \
+            releaseshield-scanner:ci

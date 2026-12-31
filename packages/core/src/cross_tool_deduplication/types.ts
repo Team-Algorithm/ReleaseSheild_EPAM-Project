@@ -21,6 +21,9 @@ export interface CstAnnotatedOccurrence {
   fingerprint: string;
   cst_node_type: string | null;
   cst_hash: string | null;
+  author_name?: string | null;
+  author_email?: string | null;
+  cross_scan_fingerprint?: string;
 }
 
 export interface CrossToolOccurrence {
@@ -42,6 +45,9 @@ export interface CrossToolOccurrence {
   fingerprint: string;
   cst_node_type: string | null;
   cst_hash: string | null;
+  author_name?: string | null;
+  author_email?: string | null;
+  cross_scan_fingerprint?: string;
 }
 
 export interface CrossToolIssue {

@@ -1,8 +1,23 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import {
+  fetchCurrentUser,
+  logoutUser,
+  type AuthUser,
+  type UserOrganization,
+} from '../api/auth';
 import { BrandLogo } from '../components/BrandLogo';
 
 type DashboardTab = 'dashboard' | 'integrations';
+
+function getInitials(user: AuthUser): string {
+  const display = (user.name || user.username).trim();
+  const parts = display.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  }
+  return display.slice(0, 2).toUpperCase();
+}
 
 function generateCliCode(): string {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -15,6 +30,12 @@ function generateCliCode(): string {
 
 export function DashboardPage() {
   const navigate = useNavigate();
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [organizations, setOrganizations] = useState<UserOrganization[]>([]);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [authError, setAuthError] = useState('');
+  const [logoutError, setLogoutError] = useState('');
+
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
   const [selectedSpace, setSelectedSpace] = useState('My space');
   const [profileOpen, setProfileOpen] = useState(false);
@@ -23,6 +44,37 @@ export function DashboardPage() {
 
   const workspaceRef = useRef<HTMLDivElement>(null);
   const profileRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadSession() {
+      try {
+        const data = await fetchCurrentUser();
+        if (cancelled) return;
+
+        if (!data) {
+          navigate('/signin', { replace: true });
+          return;
+        }
+
+        setUser(data.user);
+        setOrganizations(data.organizations);
+      } catch (err) {
+        if (cancelled) return;
+        setAuthError(err instanceof Error ? err.message : 'Unable to verify session');
+      } finally {
+        if (!cancelled) {
+          setAuthLoading(false);
+        }
+      }
+    }
+
+    loadSession();
+    return () => {
+      cancelled = true;
+    };
+  }, [navigate]);
 
   useEffect(() => {
     const handleOutsideClick = (event: MouseEvent) => {
@@ -39,6 +91,46 @@ export function DashboardPage() {
     return () => document.removeEventListener('mousedown', handleOutsideClick);
   }, []);
 
+  const handleLogout = async () => {
+    setLogoutError('');
+    try {
+      await logoutUser();
+      setProfileOpen(false);
+      navigate('/', { replace: true });
+    } catch (err) {
+      setLogoutError(err instanceof Error ? err.message : 'Failed to log out');
+    }
+  };
+
+  if (authLoading) {
+    return (
+      <div className="rs-dash-layout" style={{ justifyContent: 'center', alignItems: 'center', color: '#eef0ff' }}>
+        <p>Loading your dashboard...</p>
+      </div>
+    );
+  }
+
+  if (authError || !user) {
+    return (
+      <div className="rs-dash-layout" style={{ justifyContent: 'center', alignItems: 'center', textAlign: 'center', color: '#eef0ff' }}>
+        <div>
+          <p>{authError || 'Could not load your account.'}</p>
+          <button
+            type="button"
+            className="rs-btn-primary"
+            onClick={() => navigate('/signin')}
+          >
+            Back to Sign in
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const displayName = user.name || user.username;
+  const firstName = displayName.split(/\s+/)[0];
+  const initials = getInitials(user);
+
   return (
     <div className="rs-dash-layout">
       {/* Unified Top Bar */}
@@ -53,7 +145,7 @@ export function DashboardPage() {
             <BrandLogo className="rs-dash-brand-box" />
           </button>
 
-          <span className="rs-dash-greeting">Hello!</span>
+          <span className="rs-dash-greeting">Hello, {firstName}!</span>
         </div>
 
         <div className="rs-dash-toolbar">
@@ -163,15 +255,19 @@ export function DashboardPage() {
               aria-expanded={profileOpen}
               aria-haspopup="menu"
               aria-label="Open profile menu"
-            />
+            >
+              {initials}
+            </button>
 
             {profileOpen && (
               <div className="rs-dash-profile-menu" role="menu">
                 <div className="rs-dash-profile-header">
-                  <div className="rs-dash-profile-avatar-lg" />
+                  <div className="rs-dash-profile-avatar-lg">{initials}</div>
                   <div className="rs-dash-profile-meta">
-                    <div className="rs-dash-profile-name" />
-                    <div className="rs-dash-profile-email" />
+                    <div className="rs-dash-profile-name">{displayName}</div>
+                    <div className="rs-dash-profile-email">
+                      {user.email || `@${user.username}`}
+                    </div>
                   </div>
                 </div>
 
@@ -255,13 +351,15 @@ export function DashboardPage() {
                     type="button"
                     role="menuitem"
                     className="rs-dash-profile-item logout"
-                    onClick={() => {
-                      setProfileOpen(false);
-                      navigate('/');
-                    }}
+                    onClick={handleLogout}
                   >
                     <span>Logout</span>
                   </button>
+                  {logoutError && (
+                    <p style={{ margin: '6px 12px', fontSize: '0.8rem', color: '#dc2626' }}>
+                      {logoutError}
+                    </p>
+                  )}
                 </div>
               </div>
             )}
@@ -339,6 +437,22 @@ export function DashboardPage() {
                 >
                   <span>My space</span>
                 </button>
+                {organizations.map((org) => (
+                  <button
+                    key={org.organisation_id}
+                    type="button"
+                    role="menuitem"
+                    className={`rs-dash-space-item ${
+                      selectedSpace === org.name ? 'active' : ''
+                    }`}
+                    onClick={() => {
+                      setSelectedSpace(org.name);
+                      setWorkspaceOpen(false);
+                    }}
+                  >
+                    <span>{org.name}</span>
+                  </button>
+                ))}
                 <button
                   type="button"
                   role="menuitem"

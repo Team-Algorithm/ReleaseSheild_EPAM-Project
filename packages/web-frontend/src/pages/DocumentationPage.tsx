@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { getCachedUser } from '../api/auth';
 import { BrandLogo } from '../components/BrandLogo';
 
 const WORKFLOW_YAML = `name: ReleaseShield Security Scan
@@ -193,9 +194,9 @@ export function DocumentationPage() {
           <button
             type="button"
             className="rs-signin-btn"
-            onClick={() => navigate('/signin')}
-            aria-label="Sign in"
-            title="Sign in"
+            onClick={() => navigate(getCachedUser() ? '/dashboard' : '/signin')}
+            aria-label={getCachedUser() ? 'Open dashboard' : 'Sign in'}
+            title={getCachedUser() ? 'Open dashboard' : 'Sign in'}
           >
             <svg
               width="18"

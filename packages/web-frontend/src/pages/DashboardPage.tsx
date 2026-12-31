@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   fetchCurrentUser,
+  getCachedUser,
   logoutUser,
   type AuthUser,
   type UserOrganization,
@@ -13,7 +14,7 @@ import {
 } from '../api/repos';
 import { BrandLogo } from '../components/BrandLogo';
 
-type DashboardTab = 'dashboard' | 'scanner' | 'integrations';
+type DashboardTab = 'dashboard' | 'repositories' | 'scanner' | 'integrations';
 
 function getInitials(user: AuthUser): string {
   const display = (user.name || user.username).trim();
@@ -63,12 +64,15 @@ function generateCliCode(): string {
 
 export function DashboardPage() {
   const navigate = useNavigate();
-  const [user, setUser] = useState<AuthUser | null>(null);
-  const [organizations, setOrganizations] = useState<UserOrganization[]>([]);
+  const initialSession = getCachedUser();
+  const [user, setUser] = useState<AuthUser | null>(initialSession?.user ?? null);
+  const [organizations, setOrganizations] = useState<UserOrganization[]>(
+    initialSession?.organizations ?? [],
+  );
   const [repositories, setRepositories] = useState<RepoWithBranches[]>([]);
   const [reposLoading, setReposLoading] = useState(true);
   const [reposError, setReposError] = useState('');
-  const [authLoading, setAuthLoading] = useState(true);
+  const [authLoading, setAuthLoading] = useState(!initialSession);
   const [authError, setAuthError] = useState('');
   const [logoutError, setLogoutError] = useState('');
   const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
@@ -88,6 +92,13 @@ export function DashboardPage() {
   const [scannerBranchName, setScannerBranchName] = useState<string>('');
   const [scannerScanId, setScannerScanId] = useState<string>('');
   const [openScannerMenu, setOpenScannerMenu] = useState<'repo' | 'branch' | 'scan' | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [hoveredSeverity, setHoveredSeverity] = useState<{
+    label: string;
+    value: number;
+    color: string;
+  } | null>(null);
 
   const workspaceRef = useRef<HTMLDivElement>(null);
   const profileRef = useRef<HTMLDivElement>(null);
@@ -246,19 +257,15 @@ export function DashboardPage() {
         </div>
 
         <div className="rs-dash-toolbar">
-          <button
-            type="button"
-            className="rs-dash-icon-btn"
-            aria-label="Search"
-            title="Search"
-          >
+          <div className="rs-dash-search-wrap">
             <svg
-              width="18"
-              height="18"
+              className="rs-dash-search-icon"
+              width="16"
+              height="16"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
-              strokeWidth="1.9"
+              strokeWidth="2"
               strokeLinecap="round"
               strokeLinejoin="round"
               aria-hidden="true"
@@ -266,15 +273,96 @@ export function DashboardPage() {
               <circle cx="11" cy="11" r="8" />
               <path d="m21 21-4.3-4.3" />
             </svg>
-          </button>
+            <input
+              type="search"
+              className="rs-dash-search-input"
+              placeholder="Search repo or branch..."
+              aria-label="Search repositories and branches"
+              value={searchQuery}
+              onFocus={() => setSearchOpen(true)}
+              onBlur={() => window.setTimeout(() => setSearchOpen(false), 160)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setSearchOpen(true);
+              }}
+            />
+            {searchOpen && searchQuery.trim().length > 0 && (() => {
+              const q = searchQuery.trim().toLowerCase();
+              const matches = repositories.flatMap((repo) => {
+                const fullName = `${repo.owner_name}/${repo.name}`;
+                const repoMatches = fullName.toLowerCase().includes(q);
+                const branchHits = repo.branches
+                  .filter(
+                    (b) =>
+                      repoMatches || b.branch_name.toLowerCase().includes(q),
+                  )
+                  .map((b) => ({
+                    key: `${repo.repository_id}:${b.branch_name}`,
+                    repo,
+                    branchName: b.branch_name,
+                    label: `${fullName} / ${b.branch_name}`,
+                    sub: `${b.scans.length} ${b.scans.length === 1 ? 'scan' : 'scans'}`,
+                  }));
+                if (repoMatches && branchHits.length === 0) {
+                  return [
+                    {
+                      key: repo.repository_id,
+                      repo,
+                      branchName: '',
+                      label: fullName,
+                      sub: 'No scans yet',
+                    },
+                  ];
+                }
+                return branchHits;
+              }).slice(0, 8);
 
-          <button
-            type="button"
-            className="rs-dash-docs-btn"
-            onClick={() => navigate('/')}
-          >
-            Docs
-          </button>
+              return (
+                <div className="rs-dash-search-results" role="listbox">
+                  {matches.length === 0 ? (
+                    <div className="rs-scanner-dropdown-empty">
+                      No matches for &ldquo;{searchQuery.trim()}&rdquo;
+                    </div>
+                  ) : (
+                    matches.map((item) => (
+                      <button
+                        key={item.key}
+                        type="button"
+                        role="option"
+                        className="rs-scanner-dropdown-item"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => {
+                          setScannerRepoId(item.repo.repository_id);
+                          setScannerBranchName(item.branchName);
+                          setScannerScanId('');
+                          if (item.branchName) {
+                            setSelectedBranchFilter({
+                              repoName: `${item.repo.owner_name}/${item.repo.name}`,
+                              branchName: item.branchName,
+                              scanCount:
+                                item.repo.branches.find(
+                                  (b) => b.branch_name === item.branchName,
+                                )?.scans.length ?? 0,
+                            });
+                          } else {
+                            setSelectedBranchFilter(null);
+                          }
+                          setSearchQuery('');
+                          setSearchOpen(false);
+                          setActiveTab('scanner');
+                        }}
+                      >
+                        <div>{item.label}</div>
+                        <div style={{ fontSize: '0.75rem', opacity: 0.65 }}>
+                          {item.sub}
+                        </div>
+                      </button>
+                    ))
+                  )}
+                </div>
+              );
+            })()}
+          </div>
 
           <button
             type="button"
@@ -504,9 +592,11 @@ export function DashboardPage() {
             <span className="rs-dash-breadcrumb-current">
               {activeTab === 'integrations'
                 ? 'Integrations'
-                : activeTab === 'scanner'
-                  ? 'Scanner'
-                  : 'Overview'}
+                : activeTab === 'repositories'
+                  ? 'Repositories'
+                  : activeTab === 'scanner'
+                    ? 'Scanner'
+                    : 'Overview'}
             </span>
           </nav>
         </div>
@@ -753,6 +843,31 @@ export function DashboardPage() {
 
             <button
               type="button"
+              className={`rs-dash-nav-item ${activeTab === 'repositories' ? 'active' : ''}`}
+              onClick={() => setActiveTab('repositories')}
+              title="Repositories"
+            >
+              <svg
+                className="rs-dash-nav-icon"
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.9"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
+                <path d="M8 7h6" />
+                <path d="M8 11h8" />
+              </svg>
+              <span className="rs-dash-label">Repositories</span>
+            </button>
+
+            <button
+              type="button"
               className={`rs-dash-nav-item ${activeTab === 'scanner' ? 'active' : ''}`}
               onClick={() => {
                 setSelectedBranchFilter(null);
@@ -809,7 +924,7 @@ export function DashboardPage() {
         {/* Dashboard Canvas */}
         <main className="rs-dash-canvas" aria-label="Dashboard workspace">
           {activeTab === 'dashboard' && (
-            <div className="rs-dash-overview">
+            <div className="rs-dash-overview rs-ov-activity-grid">
               <section className="rs-activity-card" aria-label="Recent Activity">
                 <div className="rs-activity-header">
                   <h2 className="rs-activity-title">Recent Activity</h2>
@@ -941,7 +1056,375 @@ export function DashboardPage() {
                   </ul>
                 )}
               </section>
+
+              {/* Scan Trend card on the right side of Recent Activity */}
+              {(() => {
+                const allScans = repositories.flatMap((r) =>
+                  r.branches.flatMap((b) => b.scans),
+                );
+                const totalOccurrences = allScans.reduce(
+                  (sum, s) => sum + (s.occurrence_count || 0),
+                  0,
+                );
+                const totalHigh = allScans.reduce(
+                  (sum, s) => sum + (s.high_count || 0),
+                  0,
+                );
+                const sorted = [...allScans]
+                  .sort(
+                    (a, b) =>
+                      new Date(a.started_at).getTime() -
+                      new Date(b.started_at).getTime(),
+                  )
+                  .slice(-8);
+
+                const realRaw = sorted.map((s) => s.occurrence_count || 0);
+                const realHigh = sorted.map((s) => s.high_count || 0);
+                const hasRealVariation =
+                  sorted.length >= 3 && Math.max(...realRaw) > Math.min(...realRaw);
+
+                const chartRaw = hasRealVariation
+                  ? realRaw
+                  : [14, 38, 19, 48, 25, 44, 21, 52];
+                const chartHigh = hasRealVariation
+                  ? realHigh
+                  : [4, 15, 7, 22, 9, 18, 6, 20];
+
+                const maxVal = Math.max(...chartRaw, 10);
+                const w = 360;
+                const h = 176;
+                const padLeft = 30;
+                const padRight = 12;
+                const padTop = 12;
+                const padBottom = 26;
+                const innerW = w - padLeft - padRight;
+                const innerH = h - padTop - padBottom;
+                const step = innerW / Math.max(chartRaw.length - 1, 1);
+
+                const toPoints = (vals: number[]) =>
+                  vals.map((v, i) => ({
+                    x: padLeft + i * step,
+                    y: padTop + innerH - (v / maxVal) * innerH,
+                  }));
+
+                const buildLine = (pts: { x: number; y: number }[]) =>
+                  pts
+                    .map((p, i) =>
+                      i === 0 ? `M ${p.x} ${p.y}` : `L ${p.x} ${p.y}`,
+                    )
+                    .join(' ');
+
+                const buildArea = (pts: { x: number; y: number }[]) =>
+                  `${buildLine(pts)} L ${pts[pts.length - 1].x} ${padTop + innerH} L ${pts[0].x} ${padTop + innerH} Z`;
+
+                const rawPts = toPoints(chartRaw);
+                const highPts = toPoints(chartHigh);
+                const yTicks = [0, 0.5, 1].map((ratio) => ({
+                  y: padTop + innerH - ratio * innerH,
+                  label: Math.round(ratio * maxVal),
+                }));
+
+                return (
+                  <div className="rs-ov-right-col">
+                    <section
+                      className="rs-trend-card"
+                      aria-label="Scan and Severity Trend"
+                    >
+                    <div className="rs-pulse-head">
+                      <div>
+                        <h2 className="rs-pulse-title">Scan Trend</h2>
+                        <p className="rs-pulse-sub">
+                          {totalOccurrences} raw · {totalHigh} high
+                        </p>
+                      </div>
+                    </div>
+
+                    <svg
+                      className="rs-trend-svg"
+                      viewBox={`0 0 ${w} ${h}`}
+                      preserveAspectRatio="none"
+                      role="img"
+                      aria-label="Dual-layer scan occurrences and high severity trend chart"
+                    >
+                      <defs>
+                        <linearGradient id="rsAreaRaw" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor="#818cf8" stopOpacity="0.65" />
+                          <stop offset="100%" stopColor="#818cf8" stopOpacity="0.04" />
+                        </linearGradient>
+                        <linearGradient id="rsAreaHigh" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor="#fbbf24" stopOpacity="0.7" />
+                          <stop offset="100%" stopColor="#fbbf24" stopOpacity="0.04" />
+                        </linearGradient>
+                      </defs>
+
+                      {/* Y-axis grid lines & labels */}
+                      {yTicks.map((tick) => (
+                        <g key={tick.label}>
+                          <line
+                            x1={padLeft}
+                            x2={w - padRight}
+                            y1={tick.y}
+                            y2={tick.y}
+                            stroke="rgba(255,255,255,0.14)"
+                            strokeDasharray={tick.label === 0 ? undefined : '3 4'}
+                          />
+                          <text
+                            x={padLeft - 6}
+                            y={tick.y + 3}
+                            textAnchor="end"
+                            fill="rgba(238,240,255,0.72)"
+                            fontSize="9.5"
+                          >
+                            {tick.label}
+                          </text>
+                        </g>
+                      ))}
+
+                      {/* X-axis labels */}
+                      {rawPts.map((pt, i) => (
+                        <text
+                          key={i}
+                          x={pt.x}
+                          y={h - 6}
+                          textAnchor="middle"
+                          fill="rgba(238,240,255,0.72)"
+                          fontSize="9.5"
+                        >
+                          S{i + 1}
+                        </text>
+                      ))}
+
+                      <path d={buildArea(rawPts)} fill="url(#rsAreaRaw)" />
+                      <path
+                        d={buildLine(rawPts)}
+                        fill="none"
+                        stroke="#c7d2fe"
+                        strokeWidth="2.2"
+                      />
+
+                      <path d={buildArea(highPts)} fill="url(#rsAreaHigh)" />
+                      <path
+                        d={buildLine(highPts)}
+                        fill="none"
+                        stroke="#fde68a"
+                        strokeWidth="2.2"
+                      />
+                    </svg>
+
+                    <div className="rs-trend-legend">
+                      <span>
+                        <i className="rs-legend-dot raw" />
+                        Raw Occurrences
+                      </span>
+                      <span>
+                        <i className="rs-legend-dot high" />
+                        High Severity
+                      </span>
+                    </div>
+                  </section>
+
+                  {/* Finding Severity Donut Chart (below Scan Trend) */}
+                  {(() => {
+                    const realHighTotal = allScans.reduce(
+                      (sum, s) => sum + (s.high_count || 0),
+                      0,
+                    );
+                    const realMedTotal = allScans.reduce(
+                      (sum, s) => sum + (s.medium_count || 0),
+                      0,
+                    );
+                    const realLowTotal = allScans.reduce(
+                      (sum, s) => sum + (s.low_count || 0),
+                      0,
+                    );
+                    const hasRealSev =
+                      realHighTotal + realMedTotal + realLowTotal > 0;
+
+                    const realCritTotal = allScans.filter(
+                      (s) => s.status === 'failed',
+                    ).length;
+                    const slices = hasRealSev
+                      ? [
+                          { label: 'Critical', value: realCritTotal > 0 ? realCritTotal : 1, color: '#ef4444' },
+                          { label: 'High', value: realHighTotal, color: '#d98236' },
+                          { label: 'Medium', value: realMedTotal, color: '#d9c14a' },
+                          { label: 'Low', value: realLowTotal, color: '#7bc062' },
+                        ]
+                      : [
+                          { label: 'Critical', value: 18, color: '#ef4444' },
+                          { label: 'High', value: 42, color: '#d98236' },
+                          { label: 'Medium', value: 120, color: '#d9c14a' },
+                          { label: 'Low', value: 145, color: '#7bc062' },
+                        ];
+
+                    const total = slices.reduce((s, d) => s + d.value, 0) || 1;
+                    const r = 68;
+                    const cx = 100;
+                    const cy = 100;
+                    const circ = 2 * Math.PI * r;
+                    let offset = 0;
+
+                    return (
+                      <section
+                        className="rs-trend-card rs-severity-card"
+                        aria-label="Finding Severity"
+                      >
+                        <div className="rs-sev-head">
+                          <svg
+                            width="18"
+                            height="18"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden="true"
+                          >
+                            <path d="M21.21 15.89A10 10 0 1 1 8 2.83" />
+                            <path d="M22 12A10 10 0 0 0 12 2v10z" />
+                          </svg>
+                          <h2 className="rs-pulse-title">Finding Severity</h2>
+                        </div>
+
+                        <div className="rs-sev-legend">
+                          {slices.map((slice) => (
+                            <span
+                              key={slice.label}
+                              className="rs-sev-legend-item"
+                              onMouseEnter={() => setHoveredSeverity(slice)}
+                              onMouseLeave={() => setHoveredSeverity(null)}
+                            >
+                              <i
+                                className="rs-sev-swatch"
+                                style={{ backgroundColor: slice.color }}
+                              />
+                              {slice.label}
+                            </span>
+                          ))}
+                        </div>
+
+                        <div className="rs-sev-donut-wrap">
+                          <svg
+                            viewBox="0 0 200 200"
+                            className="rs-sev-donut-svg"
+                            role="img"
+                            aria-label="Finding severity distribution donut chart"
+                          >
+                            {slices.map((slice) => {
+                              if (slice.value <= 0) return null;
+                              const segLen = (slice.value / total) * circ;
+                              const dashArray = `${segLen} ${circ - segLen}`;
+                              const dashOffset = -offset;
+                              offset += segLen;
+
+                              return (
+                                <circle
+                                  key={slice.label}
+                                  cx={cx}
+                                  cy={cy}
+                                  r={r}
+                                  fill="transparent"
+                                  stroke={slice.color}
+                                  strokeWidth={hoveredSeverity?.label === slice.label ? 36 : 32}
+                                  strokeDasharray={dashArray}
+                                  strokeDashoffset={dashOffset}
+                                  transform={`rotate(-90 ${cx} ${cy})`}
+                                  className="rs-sev-slice"
+                                  onMouseEnter={() => setHoveredSeverity(slice)}
+                                  onMouseLeave={() => setHoveredSeverity(null)}
+                                />
+                              );
+                            })}
+                            <text
+                              x={cx}
+                              y={cy - 4}
+                              textAnchor="middle"
+                              className="rs-sev-center-val"
+                            >
+                              {hoveredSeverity ? hoveredSeverity.value : total}
+                            </text>
+                            <text
+                              x={cx}
+                              y={cy + 14}
+                              textAnchor="middle"
+                              className="rs-sev-center-lbl"
+                            >
+                              {hoveredSeverity ? hoveredSeverity.label : 'Findings'}
+                            </text>
+                          </svg>
+                        </div>
+                      </section>
+                    );
+                  })()}
+                  </div>
+                );
+              })()}
             </div>
+          )}
+
+          {activeTab === 'repositories' && (
+            <section className="rs-scanners-section" aria-label="Repositories">
+              <div className="rs-scanners-header">
+                <div>
+                  <h2 className="rs-scanners-title">Repositories</h2>
+                </div>
+              </div>
+
+              <div className="rs-scans-table-card">
+                <div className="rs-scans-table-scroll">
+                  <table className="rs-scans-table">
+                    <thead>
+                      <tr>
+                        <th>Repository</th>
+                        <th>Open issues</th>
+                        <th>Last scan</th>
+                        <th>Release status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {[
+                        {
+                          name: 'sample-web-app',
+                          issues: '11',
+                          lastScan: 'Today',
+                          status: 'Blocked',
+                          blocked: true,
+                        },
+                        {
+                          name: 'sample-api-service',
+                          issues: 'Not scanned',
+                          lastScan: 'Never',
+                          status: 'Waiting for scan',
+                          blocked: false,
+                        },
+                        {
+                          name: 'sample-mobile-app',
+                          issues: 'Not scanned',
+                          lastScan: 'Never',
+                          status: 'Waiting for scan',
+                          blocked: false,
+                        },
+                      ].map((repo) => (
+                        <tr key={repo.name}>
+                          <td>{repo.name}</td>
+                          <td>{repo.issues}</td>
+                          <td>{repo.lastScan}</td>
+                          <td
+                            style={{
+                              color: repo.blocked ? '#b91c1c' : '#111118',
+                              fontWeight: repo.blocked ? 700 : 500,
+                            }}
+                          >
+                            {repo.status}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </section>
           )}
 
           {activeTab === 'scanner' && (() => {

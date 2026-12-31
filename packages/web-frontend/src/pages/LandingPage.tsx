@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { getCachedUser } from '../api/auth';
 import { BrandLogo } from '../components/BrandLogo';
 import {
   CAPABILITIES,
@@ -41,7 +42,7 @@ export function LandingPage() {
   const [selectedCapId, setSelectedCapId] = useState(CAPABILITIES[0].id);
 
   const onNavigateDashboard = () => navigate('/dashboard');
-  const onNavigateSignIn = () => navigate('/signin');
+  const onNavigateSignIn = () => navigate(getCachedUser() ? '/dashboard' : '/signin');
 
   const currentStage =
     PIPELINE_STAGES.find((stage) => stage.id === selectedStageId) ??

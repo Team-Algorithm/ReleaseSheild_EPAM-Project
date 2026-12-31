@@ -13,7 +13,7 @@ import {
 } from '../api/repos';
 import { BrandLogo } from '../components/BrandLogo';
 
-type DashboardTab = 'dashboard' | 'integrations';
+type DashboardTab = 'dashboard' | 'scanner' | 'integrations';
 
 function getInitials(user: AuthUser): string {
   const display = (user.name || user.username).trim();
@@ -79,6 +79,15 @@ export function DashboardPage() {
   const [activeTab, setActiveTab] = useState<DashboardTab>('dashboard');
   const [cliCode, setCliCode] = useState<string>('');
   const [expandedRepoId, setExpandedRepoId] = useState<string | null>(null);
+  const [selectedBranchFilter, setSelectedBranchFilter] = useState<{
+    repoName: string;
+    branchName: string;
+    scanCount: number;
+  } | null>(null);
+  const [scannerRepoId, setScannerRepoId] = useState<string>('');
+  const [scannerBranchName, setScannerBranchName] = useState<string>('');
+  const [scannerScanId, setScannerScanId] = useState<string>('');
+  const [openScannerMenu, setOpenScannerMenu] = useState<'repo' | 'branch' | 'scan' | null>(null);
 
   const workspaceRef = useRef<HTMLDivElement>(null);
   const profileRef = useRef<HTMLDivElement>(null);
@@ -493,38 +502,44 @@ export function DashboardPage() {
               &gt;
             </span>
             <span className="rs-dash-breadcrumb-current">
-              {activeTab === 'integrations' ? 'Integrations' : 'Overview'}
+              {activeTab === 'integrations'
+                ? 'Integrations'
+                : activeTab === 'scanner'
+                  ? 'Scanner'
+                  : 'Overview'}
             </span>
           </nav>
         </div>
 
-        <div
-          className="rs-dash-stats"
-          aria-label="Repository summary"
-          aria-busy={reposLoading}
-          title={reposError || undefined}
-        >
-          <div className="rs-dash-stat">
-            <span className="rs-dash-stat-label">Active Repos</span>
-            <span className={`rs-dash-stat-value${reposLoading ? ' loading' : ''}`}>
-              {statsReady ? activeRepoCount.toLocaleString() : '—'}
-            </span>
-          </div>
+        {activeTab === 'dashboard' && (
+          <div
+            className="rs-dash-stats"
+            aria-label="Repository summary"
+            aria-busy={reposLoading}
+            title={reposError || undefined}
+          >
+            <div className="rs-dash-stat">
+              <span className="rs-dash-stat-label">Active Repos</span>
+              <span className={`rs-dash-stat-value${reposLoading ? ' loading' : ''}`}>
+                {statsReady ? activeRepoCount.toLocaleString() : '—'}
+              </span>
+            </div>
 
-          <div className="rs-dash-stat">
-            <span className="rs-dash-stat-label">Branches Across Repos</span>
-            <span className={`rs-dash-stat-value${reposLoading ? ' loading' : ''}`}>
-              {statsReady ? branchCount.toLocaleString() : '—'}
-            </span>
-          </div>
+            <div className="rs-dash-stat">
+              <span className="rs-dash-stat-label">Branches Across Repos</span>
+              <span className={`rs-dash-stat-value${reposLoading ? ' loading' : ''}`}>
+                {statsReady ? branchCount.toLocaleString() : '—'}
+              </span>
+            </div>
 
-          <div className="rs-dash-stat">
-            <span className="rs-dash-stat-label">Scans</span>
-            <span className={`rs-dash-stat-value${reposLoading ? ' loading' : ''}`}>
-              {statsReady ? scanCount.toLocaleString() : '—'}
-            </span>
+            <div className="rs-dash-stat">
+              <span className="rs-dash-stat-label">Scans</span>
+              <span className={`rs-dash-stat-value${reposLoading ? ' loading' : ''}`}>
+                {statsReady ? scanCount.toLocaleString() : '—'}
+              </span>
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
       {/* Body below header: collapsible hover sidebar + main canvas */}
@@ -674,6 +689,36 @@ export function DashboardPage() {
 
             <button
               type="button"
+              className={`rs-dash-nav-item ${activeTab === 'scanner' ? 'active' : ''}`}
+              onClick={() => {
+                setSelectedBranchFilter(null);
+                setActiveTab('scanner');
+              }}
+              title="Scanner"
+            >
+              <svg
+                className="rs-dash-nav-icon"
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.9"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M3 7V5a2 2 0 0 1 2-2h2" />
+                <path d="M17 3h2a2 2 0 0 1 2 2v2" />
+                <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
+                <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
+                <line x1="7" x2="17" y1="12" y2="12" />
+              </svg>
+              <span className="rs-dash-label">Scanner</span>
+            </button>
+
+            <button
+              type="button"
               className="rs-dash-nav-item"
               onClick={() => navigate('/docs')}
               title="Documentation"
@@ -780,9 +825,22 @@ export function DashboardPage() {
                                   const branchScan = getLatestScan(branch.scans);
 
                                   return (
-                                    <div
+                                    <button
                                       key={branch.branch_name}
-                                      className="rs-activity-branch-row"
+                                      type="button"
+                                      className="rs-activity-branch-row rs-activity-branch-btn"
+                                      onClick={() => {
+                                        setSelectedBranchFilter({
+                                          repoName: `${repo.owner_name}/${repo.name}`,
+                                          branchName: branch.branch_name,
+                                          scanCount: branch.scans.length,
+                                        });
+                                        setScannerRepoId(repo.repository_id);
+                                        setScannerBranchName(branch.branch_name);
+                                        setScannerScanId('');
+                                        setOpenScannerMenu(null);
+                                        setActiveTab('scanner');
+                                      }}
                                     >
                                       <span className="rs-activity-branch-name">
                                         {branch.branch_name}
@@ -800,7 +858,7 @@ export function DashboardPage() {
                                           {branch.scans.length === 1 ? 'scan' : 'scans'}
                                         </span>
                                       </span>
-                                    </div>
+                                    </button>
                                   );
                                 })
                               ) : (
@@ -821,6 +879,319 @@ export function DashboardPage() {
               </section>
             </div>
           )}
+
+          {activeTab === 'scanner' && (() => {
+            const activeRepo = repositories.find((r) => r.repository_id === scannerRepoId) ?? null;
+            const availableBranches = activeRepo ? activeRepo.branches : [];
+            const activeBranch =
+              availableBranches.find((b) => b.branch_name === scannerBranchName) ?? null;
+            const availableScans = activeBranch ? activeBranch.scans : [];
+            const activeScan =
+              availableScans.find((s) => s.scan_id === scannerScanId) ?? null;
+
+            const allDisplayedScans = scannerScanId && activeScan
+              ? [{ repo: activeRepo!, branchName: scannerBranchName, scan: activeScan }]
+              : activeBranch && activeRepo
+                ? activeBranch.scans.map((scan) => ({
+                    repo: activeRepo,
+                    branchName: activeBranch.branch_name,
+                    scan,
+                  }))
+                : activeRepo
+                  ? activeRepo.branches.flatMap((b) =>
+                      b.scans.map((scan) => ({
+                        repo: activeRepo,
+                        branchName: b.branch_name,
+                        scan,
+                      })),
+                    )
+                  : repositories.flatMap((r) =>
+                      r.branches.flatMap((b) =>
+                        b.scans.map((scan) => ({
+                          repo: r,
+                          branchName: b.branch_name,
+                          scan,
+                        })),
+                      ),
+                    );
+
+            return (
+              <section className="rs-scanners-section" aria-label="Scanners">
+                <div className="rs-scanners-header">
+                  <div>
+                    <h2 className="rs-scanners-title">Scanners</h2>
+                    <p className="rs-scanners-sub">
+                      {selectedBranchFilter
+                        ? `${selectedBranchFilter.repoName} / ${selectedBranchFilter.branchName}`
+                        : activeRepo
+                          ? `${activeRepo.owner_name}/${activeRepo.name}${activeBranch ? ` / ${activeBranch.branch_name}` : ''}`
+                          : 'All repositories & branches'}
+                    </p>
+                  </div>
+                  {(scannerRepoId || scannerBranchName || scannerScanId || selectedBranchFilter) && (
+                    <button
+                      type="button"
+                      className="rs-scanners-clear-btn"
+                      onClick={() => {
+                        setScannerRepoId('');
+                        setScannerBranchName('');
+                        setScannerScanId('');
+                        setSelectedBranchFilter(null);
+                        setOpenScannerMenu(null);
+                      }}
+                    >
+                      Clear filters
+                    </button>
+                  )}
+                </div>
+
+                {/* 3 thin selector dropdowns */}
+                <div className="rs-scanner-selectors">
+                  {/* 1. Select Repo */}
+                  <div className="rs-scanner-select-wrap">
+                    <button
+                      type="button"
+                      className={`rs-scanner-select-btn${openScannerMenu === 'repo' ? ' open' : ''}`}
+                      onClick={() =>
+                        setOpenScannerMenu((prev) => (prev === 'repo' ? null : 'repo'))
+                      }
+                      aria-expanded={openScannerMenu === 'repo'}
+                    >
+                      <span className="rs-scanner-select-text">
+                        {activeRepo
+                          ? `${activeRepo.owner_name}/${activeRepo.name}`
+                          : 'Select Repo'}
+                      </span>
+                      <svg
+                        className={`rs-activity-chevron${openScannerMenu === 'repo' ? ' open' : ''}`}
+                        width="15"
+                        height="15"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="m6 9 6 6 6-6" />
+                      </svg>
+                    </button>
+                    {openScannerMenu === 'repo' && (
+                      <div className="rs-scanner-dropdown-menu" role="menu">
+                        {repositories.length === 0 ? (
+                          <div className="rs-scanner-dropdown-empty">No repositories found</div>
+                        ) : (
+                          repositories.map((repo) => (
+                            <button
+                              key={repo.repository_id}
+                              type="button"
+                              role="menuitem"
+                              className={`rs-scanner-dropdown-item${
+                                scannerRepoId === repo.repository_id ? ' active' : ''
+                              }`}
+                              onClick={() => {
+                                setScannerRepoId(repo.repository_id);
+                                setScannerBranchName('');
+                                setScannerScanId('');
+                                setSelectedBranchFilter(null);
+                                setOpenScannerMenu(null);
+                              }}
+                            >
+                              {repo.owner_name}/{repo.name}
+                            </button>
+                          ))
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 2. Select Branch */}
+                  <div className="rs-scanner-select-wrap">
+                    <button
+                      type="button"
+                      className={`rs-scanner-select-btn${openScannerMenu === 'branch' ? ' open' : ''}`}
+                      onClick={() => {
+                        if (!scannerRepoId) {
+                          setOpenScannerMenu('repo');
+                          return;
+                        }
+                        setOpenScannerMenu((prev) => (prev === 'branch' ? null : 'branch'));
+                      }}
+                      aria-expanded={openScannerMenu === 'branch'}
+                    >
+                      <span className="rs-scanner-select-text">
+                        {activeBranch ? activeBranch.branch_name : 'Select Branch'}
+                      </span>
+                      <svg
+                        className={`rs-activity-chevron${openScannerMenu === 'branch' ? ' open' : ''}`}
+                        width="15"
+                        height="15"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="m6 9 6 6 6-6" />
+                      </svg>
+                    </button>
+                    {openScannerMenu === 'branch' && (
+                      <div className="rs-scanner-dropdown-menu" role="menu">
+                        {availableBranches.length === 0 ? (
+                          <div className="rs-scanner-dropdown-empty">No branches found</div>
+                        ) : (
+                          availableBranches.map((branch) => (
+                            <button
+                              key={branch.branch_name}
+                              type="button"
+                              role="menuitem"
+                              className={`rs-scanner-dropdown-item${
+                                scannerBranchName === branch.branch_name ? ' active' : ''
+                              }`}
+                              onClick={() => {
+                                setScannerBranchName(branch.branch_name);
+                                setScannerScanId('');
+                                setSelectedBranchFilter({
+                                  repoName: `${activeRepo!.owner_name}/${activeRepo!.name}`,
+                                  branchName: branch.branch_name,
+                                  scanCount: branch.scans.length,
+                                });
+                                setOpenScannerMenu(null);
+                              }}
+                            >
+                              {branch.branch_name}
+                            </button>
+                          ))
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 3. Select Scan */}
+                  <div className="rs-scanner-select-wrap">
+                    <button
+                      type="button"
+                      className={`rs-scanner-select-btn${openScannerMenu === 'scan' ? ' open' : ''}`}
+                      onClick={() => {
+                        if (!scannerRepoId) {
+                          setOpenScannerMenu('repo');
+                          return;
+                        }
+                        if (!scannerBranchName) {
+                          setOpenScannerMenu('branch');
+                          return;
+                        }
+                        setOpenScannerMenu((prev) => (prev === 'scan' ? null : 'scan'));
+                      }}
+                      aria-expanded={openScannerMenu === 'scan'}
+                    >
+                      <span className="rs-scanner-select-text">
+                        {activeScan
+                          ? `Scan ${activeScan.scan_id.slice(0, 8)}`
+                          : 'Select Scan'}
+                      </span>
+                      <svg
+                        className={`rs-activity-chevron${openScannerMenu === 'scan' ? ' open' : ''}`}
+                        width="15"
+                        height="15"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="m6 9 6 6 6-6" />
+                      </svg>
+                    </button>
+                    {openScannerMenu === 'scan' && (
+                      <div className="rs-scanner-dropdown-menu" role="menu">
+                        {availableScans.length === 0 ? (
+                          <div className="rs-scanner-dropdown-empty">No scans found</div>
+                        ) : (
+                          availableScans.map((scan) => (
+                            <button
+                              key={scan.scan_id}
+                              type="button"
+                              role="menuitem"
+                              className={`rs-scanner-dropdown-item${
+                                scannerScanId === scan.scan_id ? ' active' : ''
+                              }`}
+                              onClick={() => {
+                                setScannerScanId(scan.scan_id);
+                                setOpenScannerMenu(null);
+                              }}
+                            >
+                              {scan.scan_id.slice(0, 8)} — {formatStatusLabel(scan.status)}
+                            </button>
+                          ))
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Scan details from backend — shown ONLY when all 3 boxes are selected */}
+                {activeRepo && activeBranch && activeScan ? (
+                  <div className="rs-scans-table-card">
+                    <div className="rs-scans-table-head">
+                      <h3 className="rs-scans-table-title">
+                        Scan Result — {activeRepo.owner_name}/{activeRepo.name} / {activeBranch.branch_name}
+                      </h3>
+                      <span
+                        className={`rs-activity-status ${getStatusBadgeClass(activeScan.status)}`}
+                      >
+                        {formatStatusLabel(activeScan.status)}
+                      </span>
+                    </div>
+
+                    <div className="rs-scans-table-scroll">
+                      <table className="rs-scans-table">
+                        <thead>
+                          <tr>
+                            <th>Scan ID</th>
+                            <th>Commit</th>
+                            <th>Message</th>
+                            <th>Pushed By</th>
+                            <th>Issues</th>
+                            <th>Occurrences</th>
+                            <th>High</th>
+                            <th>Medium</th>
+                            <th>Low</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr>
+                            <td className="rs-scan-mono">{activeScan.scan_id.slice(0, 8)}</td>
+                            <td className="rs-scan-mono">
+                              {activeScan.commit_hash ? activeScan.commit_hash.slice(0, 7) : '—'}
+                            </td>
+                            <td>{activeScan.commit_message || '—'}</td>
+                            <td>{activeScan.pushed_by || '—'}</td>
+                            <td>{activeScan.issue_count}</td>
+                            <td>{activeScan.occurrence_count}</td>
+                            <td>{activeScan.high_count}</td>
+                            <td>{activeScan.medium_count}</td>
+                            <td>{activeScan.low_count}</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="rs-scans-table-card">
+                    <p className="rs-activity-empty">
+                      Select a repository, branch, and scan above to view scan results.
+                    </p>
+                  </div>
+                )}
+              </section>
+            );
+          })()}
 
           {activeTab === 'integrations' && (
             <section

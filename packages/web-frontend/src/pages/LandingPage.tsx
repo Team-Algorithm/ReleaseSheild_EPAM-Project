@@ -50,7 +50,7 @@ export function LandingPage() {
     CAPABILITIES.find((item) => item.id === selectedCapId) ?? CAPABILITIES[0];
 
   const handleOpenDocs = () => {
-    document.getElementById('documentation')?.scrollIntoView({ behavior: 'smooth' });
+    navigate('/docs');
   };
 
   return (

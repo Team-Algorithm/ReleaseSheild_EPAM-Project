@@ -1,6 +1,6 @@
 import { useNavigate } from 'react-router-dom';
-import { GITHUB_LOGIN_URL } from '../api/auth';
-import { BrandLogo } from '../components/BrandLogo';
+import { GITHUB_LOGIN_URL } from '../../api/auth';
+import { BrandLogo } from '../../components/BrandLogo';
 
 export function SignInPage() {
   const navigate = useNavigate();
@@ -18,7 +18,7 @@ export function SignInPage() {
               type="button"
               className="rs-brand rs-signin-brand-btn"
               onClick={() => navigate('/')}
-              aria-label="Back to releaseshield home"
+              aria-label="Back to ReleaseShield home"
             >
               <BrandLogo />
             </button>

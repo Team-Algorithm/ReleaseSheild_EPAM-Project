@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { getCachedUser } from '../api/auth';
-import { BrandLogo } from '../components/BrandLogo';
+import { getCachedUser } from '../../api/auth';
+import { BrandLogo } from '../../components/BrandLogo';
 
 const WORKFLOW_YAML = `name: ReleaseShield Security Scan
 
@@ -168,9 +168,7 @@ export function DocumentationContent() {
       <section className="rs-container rs-docs-hero">
         <p className="rs-docs-eyebrow">Get setup</p>
         <h1 className="rs-docs-title">ReleaseShield Documentation</h1>
-        <p className="rs-docs-subtitle">
-          No need to sign in — start scanning right away.
-        </p>
+        <p className="rs-docs-subtitle">No need to sign in — start scanning right away.</p>
 
         <div className="rs-docs-card-grid">
           {DOC_CARDS.map((card) => (
@@ -213,7 +211,7 @@ export function DocumentationPage() {
             type="button"
             className="rs-brand rs-docs-brand-btn"
             onClick={() => navigate('/')}
-            aria-label="releaseshield home"
+            aria-label="ReleaseShield home"
           >
             <BrandLogo />
           </button>

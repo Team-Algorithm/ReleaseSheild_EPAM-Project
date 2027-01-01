@@ -7,13 +7,7 @@ export function BrandLogo({ className = '' }: { className?: string }) {
         fill="none"
         aria-hidden="true"
       >
-        <defs>
-          <linearGradient id="rsCircleGrad" x1="8" y1="4" x2="34" y2="36" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#3B4BFF" />
-            <stop offset="100%" stopColor="#2433E8" />
-          </linearGradient>
-        </defs>
-        <circle cx="20" cy="20" r="19" fill="url(#rsCircleGrad)" />
+        <circle cx="20" cy="20" r="19" fill="#0f112b" />
         <path
           d="M20 9.6C20.8 14.3 22 15.5 26.7 16.3C22 17.1 20.8 18.3 20 23C19.2 18.3 18 17.1 13.3 16.3C18 15.5 19.2 14.3 20 9.6Z"
           fill="#FFFFFF"
@@ -25,7 +19,7 @@ export function BrandLogo({ className = '' }: { className?: string }) {
           strokeLinecap="round"
         />
       </svg>
-      <span className="rs-brand-wordmark">releaseshield</span>
+      <span className="rs-brand-wordmark">ReleaseShield</span>
     </div>
   );
 }

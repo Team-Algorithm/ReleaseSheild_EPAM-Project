@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   fetchCurrentUser,
   getCachedUser,
@@ -13,8 +13,19 @@ import {
   type ScanSummaryItem,
 } from '../api/repos';
 import { BrandLogo } from '../components/BrandLogo';
+import { StatProgressItem } from '../components/StatProgressItem';
+import { DocumentationContent } from './DocumentationPage';
 
-type DashboardTab = 'dashboard' | 'repositories' | 'scanner' | 'integrations';
+type DashboardTab = 'dashboard' | 'repositories' | 'documentation' | 'integrations';
+
+interface DashboardLocationState {
+  tab?: DashboardTab;
+  repoId?: string;
+  branchName?: string;
+  scanId?: string;
+}
+
+const ALL_SCANS_VALUE = '__all__';
 
 function getInitials(user: AuthUser): string {
   const display = (user.name || user.username).trim();
@@ -53,6 +64,18 @@ function getStatusBadgeClass(status: string): string {
   return 'idle';
 }
 
+function formatScanDate(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '—';
+  return date.toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
 function generateCliCode(): string {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   const bytes = new Uint8Array(8);
@@ -64,6 +87,7 @@ function generateCliCode(): string {
 
 export function DashboardPage() {
   const navigate = useNavigate();
+  const locationState = useLocation().state as DashboardLocationState | null;
   const initialSession = getCachedUser();
   const [user, setUser] = useState<AuthUser | null>(initialSession?.user ?? null);
   const [organizations, setOrganizations] = useState<UserOrganization[]>(
@@ -80,7 +104,9 @@ export function DashboardPage() {
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
   const [selectedSpace, setSelectedSpace] = useState('My space');
   const [profileOpen, setProfileOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState<DashboardTab>('dashboard');
+  const [activeTab, setActiveTab] = useState<DashboardTab>(
+    locationState?.tab ?? 'dashboard',
+  );
   const [cliCode, setCliCode] = useState<string>('');
   const [expandedRepoId, setExpandedRepoId] = useState<string | null>(null);
   const [selectedBranchFilter, setSelectedBranchFilter] = useState<{
@@ -88,9 +114,15 @@ export function DashboardPage() {
     branchName: string;
     scanCount: number;
   } | null>(null);
-  const [scannerRepoId, setScannerRepoId] = useState<string>('');
-  const [scannerBranchName, setScannerBranchName] = useState<string>('');
-  const [scannerScanId, setScannerScanId] = useState<string>('');
+  const [scannerRepoId, setScannerRepoId] = useState<string>(
+    locationState?.repoId ?? '',
+  );
+  const [scannerBranchName, setScannerBranchName] = useState<string>(
+    locationState?.branchName ?? '',
+  );
+  const [scannerScanId, setScannerScanId] = useState<string>(
+    locationState?.scanId ?? '',
+  );
   const [openScannerMenu, setOpenScannerMenu] = useState<'repo' | 'branch' | 'scan' | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
@@ -102,6 +134,7 @@ export function DashboardPage() {
 
   const workspaceRef = useRef<HTMLDivElement>(null);
   const profileRef = useRef<HTMLDivElement>(null);
+  const scannerSectionRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -241,6 +274,8 @@ export function DashboardPage() {
     return `${a.owner_name}/${a.name}`.localeCompare(`${b.owner_name}/${b.name}`);
   });
 
+  const scannedRepos = recentRepos.filter((repo) => repo.has_scans);
+
   return (
     <div className="rs-dash-layout">
       {/* Unified Top Bar */}
@@ -332,24 +367,34 @@ export function DashboardPage() {
                         className="rs-scanner-dropdown-item"
                         onMouseDown={(e) => e.preventDefault()}
                         onClick={() => {
+                          const targetBranch = item.repo.branches.find(
+                            (b) => b.branch_name === item.branchName,
+                          );
+                          const latestBranchScan = targetBranch
+                            ? getLatestScan(targetBranch.scans)
+                            : null;
                           setScannerRepoId(item.repo.repository_id);
                           setScannerBranchName(item.branchName);
-                          setScannerScanId('');
-                          if (item.branchName) {
+                          setScannerScanId(latestBranchScan?.scan_id ?? '');
+                          if (item.branchName && targetBranch) {
                             setSelectedBranchFilter({
                               repoName: `${item.repo.owner_name}/${item.repo.name}`,
                               branchName: item.branchName,
-                              scanCount:
-                                item.repo.branches.find(
-                                  (b) => b.branch_name === item.branchName,
-                                )?.scans.length ?? 0,
+                              scanCount: targetBranch.scans.length,
                             });
                           } else {
                             setSelectedBranchFilter(null);
                           }
+                          setOpenScannerMenu(null);
                           setSearchQuery('');
                           setSearchOpen(false);
-                          setActiveTab('scanner');
+                          setActiveTab('repositories');
+                          window.setTimeout(() => {
+                            scannerSectionRef.current?.scrollIntoView({
+                              behavior: 'smooth',
+                              block: 'start',
+                            });
+                          }, 0);
                         }}
                       >
                         <div>{item.label}</div>
@@ -594,8 +639,8 @@ export function DashboardPage() {
                 ? 'Integrations'
                 : activeTab === 'repositories'
                   ? 'Repositories'
-                  : activeTab === 'scanner'
-                    ? 'Scanner'
+                  : activeTab === 'documentation'
+                    ? 'Documentation'
                     : 'Overview'}
             </span>
           </nav>
@@ -868,38 +913,8 @@ export function DashboardPage() {
 
             <button
               type="button"
-              className={`rs-dash-nav-item ${activeTab === 'scanner' ? 'active' : ''}`}
-              onClick={() => {
-                setSelectedBranchFilter(null);
-                setActiveTab('scanner');
-              }}
-              title="Scanner"
-            >
-              <svg
-                className="rs-dash-nav-icon"
-                width="18"
-                height="18"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.9"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M3 7V5a2 2 0 0 1 2-2h2" />
-                <path d="M17 3h2a2 2 0 0 1 2 2v2" />
-                <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
-                <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
-                <line x1="7" x2="17" y1="12" y2="12" />
-              </svg>
-              <span className="rs-dash-label">Scanner</span>
-            </button>
-
-            <button
-              type="button"
-              className="rs-dash-nav-item"
-              onClick={() => navigate('/docs')}
+              className={`rs-dash-nav-item ${activeTab === 'documentation' ? 'active' : ''}`}
+              onClick={() => setActiveTab('documentation')}
               title="Documentation"
             >
               <svg
@@ -1016,9 +1031,15 @@ export function DashboardPage() {
                                         });
                                         setScannerRepoId(repo.repository_id);
                                         setScannerBranchName(branch.branch_name);
-                                        setScannerScanId('');
+                                        setScannerScanId(branchScan?.scan_id ?? '');
                                         setOpenScannerMenu(null);
-                                        setActiveTab('scanner');
+                                        setActiveTab('repositories');
+                                        window.setTimeout(() => {
+                                          scannerSectionRef.current?.scrollIntoView({
+                                            behavior: 'smooth',
+                                            block: 'start',
+                                          });
+                                        }, 0);
                                       }}
                                     >
                                       <span className="rs-activity-branch-name">
@@ -1057,20 +1078,45 @@ export function DashboardPage() {
                 )}
               </section>
 
-              {/* Scan Trend card on the right side of Recent Activity */}
+              {/* Scan Trend & Finding Severity cards (real API data from scopedRepos) */}
               {(() => {
-                const allScans = repositories.flatMap((r) =>
-                  r.branches.flatMap((b) => b.scans),
+                const scopedScans = scopedRepos.flatMap((r) =>
+                  r.branches.flatMap((b) =>
+                    b.scans.map((scan) => ({
+                      ...scan,
+                      repoLabel: `${r.owner_name}/${r.name}`,
+                    })),
+                  ),
                 );
-                const totalOccurrences = allScans.reduce(
+                const completedScans = scopedScans.filter(
+                  (s) => s.status === 'completed',
+                );
+                const failedCount = scopedScans.filter(
+                  (s) => s.status === 'failed' || s.status === 'timed_out',
+                ).length;
+
+                const totalOccurrences = completedScans.reduce(
                   (sum, s) => sum + (s.occurrence_count || 0),
                   0,
                 );
-                const totalHigh = allScans.reduce(
+                const totalIssues = completedScans.reduce(
+                  (sum, s) => sum + (s.issue_count || 0),
+                  0,
+                );
+                const totalHigh = completedScans.reduce(
                   (sum, s) => sum + (s.high_count || 0),
                   0,
                 );
-                const sorted = [...allScans]
+                const totalMed = completedScans.reduce(
+                  (sum, s) => sum + (s.medium_count || 0),
+                  0,
+                );
+                const totalLow = completedScans.reduce(
+                  (sum, s) => sum + (s.low_count || 0),
+                  0,
+                );
+
+                const sorted = [...completedScans]
                   .sort(
                     (a, b) =>
                       new Date(a.started_at).getTime() -
@@ -1078,28 +1124,19 @@ export function DashboardPage() {
                   )
                   .slice(-8);
 
-                const realRaw = sorted.map((s) => s.occurrence_count || 0);
-                const realHigh = sorted.map((s) => s.high_count || 0);
-                const hasRealVariation =
-                  sorted.length >= 3 && Math.max(...realRaw) > Math.min(...realRaw);
+                const chartRaw = sorted.map((s) => s.occurrence_count || 0);
+                const chartHigh = sorted.map((s) => s.high_count || 0);
+                const maxVal = Math.max(...chartRaw, 1);
 
-                const chartRaw = hasRealVariation
-                  ? realRaw
-                  : [14, 38, 19, 48, 25, 44, 21, 52];
-                const chartHigh = hasRealVariation
-                  ? realHigh
-                  : [4, 15, 7, 22, 9, 18, 6, 20];
-
-                const maxVal = Math.max(...chartRaw, 10);
                 const w = 360;
                 const h = 176;
-                const padLeft = 30;
-                const padRight = 12;
-                const padTop = 12;
+                const padLeft = 32;
+                const padRight = 16;
+                const padTop = 14;
                 const padBottom = 26;
                 const innerW = w - padLeft - padRight;
                 const innerH = h - padTop - padBottom;
-                const step = innerW / Math.max(chartRaw.length - 1, 1);
+                const step = innerW / Math.max(sorted.length - 1, 1);
 
                 const toPoints = (vals: number[]) =>
                   vals.map((v, i) => ({
@@ -1119,10 +1156,34 @@ export function DashboardPage() {
 
                 const rawPts = toPoints(chartRaw);
                 const highPts = toPoints(chartHigh);
-                const yTicks = [0, 0.5, 1].map((ratio) => ({
-                  y: padTop + innerH - ratio * innerH,
-                  label: Math.round(ratio * maxVal),
+                const yTickValues = Array.from(
+                  new Set([0, Math.round(maxVal / 2), maxVal]),
+                );
+                const yTicks = yTickValues.map((value) => ({
+                  y: padTop + innerH - (value / maxVal) * innerH,
+                  label: value,
                 }));
+
+                const formatShortDate = (iso: string) => {
+                  const d = new Date(iso);
+                  if (Number.isNaN(d.getTime())) return '';
+                  return d.toLocaleDateString(undefined, {
+                    month: 'short',
+                    day: 'numeric',
+                  });
+                };
+
+                const sevSlices = [
+                  { label: 'High', value: totalHigh, color: '#d98236' },
+                  { label: 'Medium', value: totalMed, color: '#d9c14a' },
+                  { label: 'Low', value: totalLow, color: '#7bc062' },
+                ];
+                const totalFindings = totalHigh + totalMed + totalLow;
+                const r = 68;
+                const cx = 100;
+                const cy = 100;
+                const circ = 2 * Math.PI * r;
+                let offset = 0;
 
                 return (
                   <div className="rs-ov-right-col">
@@ -1130,304 +1191,254 @@ export function DashboardPage() {
                       className="rs-trend-card"
                       aria-label="Scan and Severity Trend"
                     >
-                    <div className="rs-pulse-head">
-                      <div>
-                        <h2 className="rs-pulse-title">Scan Trend</h2>
-                        <p className="rs-pulse-sub">
-                          {totalOccurrences} raw · {totalHigh} high
-                        </p>
+                      <div className="rs-pulse-head">
+                        <div>
+                          <h2 className="rs-pulse-title">Scan Trend</h2>
+                          <p className="rs-pulse-sub">
+                            {reposLoading
+                              ? 'Loading scans...'
+                              : `${totalOccurrences} occurrences · ${totalIssues} unique · ${totalHigh} high${failedCount > 0 ? ` · ${failedCount} failed` : ''}`}
+                          </p>
+                        </div>
                       </div>
-                    </div>
 
-                    <svg
-                      className="rs-trend-svg"
-                      viewBox={`0 0 ${w} ${h}`}
-                      preserveAspectRatio="none"
-                      role="img"
-                      aria-label="Dual-layer scan occurrences and high severity trend chart"
-                    >
-                      <defs>
-                        <linearGradient id="rsAreaRaw" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="0%" stopColor="#818cf8" stopOpacity="0.65" />
-                          <stop offset="100%" stopColor="#818cf8" stopOpacity="0.04" />
-                        </linearGradient>
-                        <linearGradient id="rsAreaHigh" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="0%" stopColor="#fbbf24" stopOpacity="0.7" />
-                          <stop offset="100%" stopColor="#fbbf24" stopOpacity="0.04" />
-                        </linearGradient>
-                      </defs>
-
-                      {/* Y-axis grid lines & labels */}
-                      {yTicks.map((tick) => (
-                        <g key={tick.label}>
-                          <line
-                            x1={padLeft}
-                            x2={w - padRight}
-                            y1={tick.y}
-                            y2={tick.y}
-                            stroke="rgba(255,255,255,0.14)"
-                            strokeDasharray={tick.label === 0 ? undefined : '3 4'}
-                          />
-                          <text
-                            x={padLeft - 6}
-                            y={tick.y + 3}
-                            textAnchor="end"
-                            fill="rgba(238,240,255,0.72)"
-                            fontSize="9.5"
-                          >
-                            {tick.label}
-                          </text>
-                        </g>
-                      ))}
-
-                      {/* X-axis labels */}
-                      {rawPts.map((pt, i) => (
-                        <text
-                          key={i}
-                          x={pt.x}
-                          y={h - 6}
-                          textAnchor="middle"
-                          fill="rgba(238,240,255,0.72)"
-                          fontSize="9.5"
-                        >
-                          S{i + 1}
-                        </text>
-                      ))}
-
-                      <path d={buildArea(rawPts)} fill="url(#rsAreaRaw)" />
-                      <path
-                        d={buildLine(rawPts)}
-                        fill="none"
-                        stroke="#c7d2fe"
-                        strokeWidth="2.2"
-                      />
-
-                      <path d={buildArea(highPts)} fill="url(#rsAreaHigh)" />
-                      <path
-                        d={buildLine(highPts)}
-                        fill="none"
-                        stroke="#fde68a"
-                        strokeWidth="2.2"
-                      />
-                    </svg>
-
-                    <div className="rs-trend-legend">
-                      <span>
-                        <i className="rs-legend-dot raw" />
-                        Raw Occurrences
-                      </span>
-                      <span>
-                        <i className="rs-legend-dot high" />
-                        High Severity
-                      </span>
-                    </div>
-                  </section>
-
-                  {/* Finding Severity Donut Chart (below Scan Trend) */}
-                  {(() => {
-                    const realHighTotal = allScans.reduce(
-                      (sum, s) => sum + (s.high_count || 0),
-                      0,
-                    );
-                    const realMedTotal = allScans.reduce(
-                      (sum, s) => sum + (s.medium_count || 0),
-                      0,
-                    );
-                    const realLowTotal = allScans.reduce(
-                      (sum, s) => sum + (s.low_count || 0),
-                      0,
-                    );
-                    const hasRealSev =
-                      realHighTotal + realMedTotal + realLowTotal > 0;
-
-                    const realCritTotal = allScans.filter(
-                      (s) => s.status === 'failed',
-                    ).length;
-                    const slices = hasRealSev
-                      ? [
-                          { label: 'Critical', value: realCritTotal > 0 ? realCritTotal : 1, color: '#ef4444' },
-                          { label: 'High', value: realHighTotal, color: '#d98236' },
-                          { label: 'Medium', value: realMedTotal, color: '#d9c14a' },
-                          { label: 'Low', value: realLowTotal, color: '#7bc062' },
-                        ]
-                      : [
-                          { label: 'Critical', value: 18, color: '#ef4444' },
-                          { label: 'High', value: 42, color: '#d98236' },
-                          { label: 'Medium', value: 120, color: '#d9c14a' },
-                          { label: 'Low', value: 145, color: '#7bc062' },
-                        ];
-
-                    const total = slices.reduce((s, d) => s + d.value, 0) || 1;
-                    const r = 68;
-                    const cx = 100;
-                    const cy = 100;
-                    const circ = 2 * Math.PI * r;
-                    let offset = 0;
-
-                    return (
-                      <section
-                        className="rs-trend-card rs-severity-card"
-                        aria-label="Finding Severity"
-                      >
-                        <div className="rs-sev-head">
+                      {reposLoading ? (
+                        <p className="rs-activity-empty" style={{ color: 'rgba(238,240,255,0.8)' }}>
+                          Loading scan trend...
+                        </p>
+                      ) : reposError ? (
+                        <p className="rs-activity-empty" style={{ color: '#fecaca' }}>
+                          {reposError}
+                        </p>
+                      ) : sorted.length < 2 ? (
+                        <p className="rs-activity-empty" style={{ color: 'rgba(238,240,255,0.82)' }}>
+                          Need at least 2 completed scans to show trends.
+                        </p>
+                      ) : (
+                        <>
                           <svg
-                            width="18"
-                            height="18"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="2"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            aria-hidden="true"
-                          >
-                            <path d="M21.21 15.89A10 10 0 1 1 8 2.83" />
-                            <path d="M22 12A10 10 0 0 0 12 2v10z" />
-                          </svg>
-                          <h2 className="rs-pulse-title">Finding Severity</h2>
-                        </div>
-
-                        <div className="rs-sev-legend">
-                          {slices.map((slice) => (
-                            <span
-                              key={slice.label}
-                              className="rs-sev-legend-item"
-                              onMouseEnter={() => setHoveredSeverity(slice)}
-                              onMouseLeave={() => setHoveredSeverity(null)}
-                            >
-                              <i
-                                className="rs-sev-swatch"
-                                style={{ backgroundColor: slice.color }}
-                              />
-                              {slice.label}
-                            </span>
-                          ))}
-                        </div>
-
-                        <div className="rs-sev-donut-wrap">
-                          <svg
-                            viewBox="0 0 200 200"
-                            className="rs-sev-donut-svg"
+                            className="rs-trend-svg"
+                            viewBox={`0 0 ${w} ${h}`}
+                            preserveAspectRatio="none"
                             role="img"
-                            aria-label="Finding severity distribution donut chart"
+                            aria-label="Dual-layer scan occurrences and high severity trend chart"
                           >
-                            {slices.map((slice) => {
-                              if (slice.value <= 0) return null;
-                              const segLen = (slice.value / total) * circ;
-                              const dashArray = `${segLen} ${circ - segLen}`;
-                              const dashOffset = -offset;
-                              offset += segLen;
+                            <defs>
+                              <linearGradient id="rsAreaRaw" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="0%" stopColor="#818cf8" stopOpacity="0.65" />
+                                <stop offset="100%" stopColor="#818cf8" stopOpacity="0.04" />
+                              </linearGradient>
+                              <linearGradient id="rsAreaHigh" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="0%" stopColor="#fbbf24" stopOpacity="0.7" />
+                                <stop offset="100%" stopColor="#fbbf24" stopOpacity="0.04" />
+                              </linearGradient>
+                            </defs>
 
-                              return (
-                                <circle
-                                  key={slice.label}
-                                  cx={cx}
-                                  cy={cy}
-                                  r={r}
-                                  fill="transparent"
-                                  stroke={slice.color}
-                                  strokeWidth={hoveredSeverity?.label === slice.label ? 36 : 32}
-                                  strokeDasharray={dashArray}
-                                  strokeDashoffset={dashOffset}
-                                  transform={`rotate(-90 ${cx} ${cy})`}
-                                  className="rs-sev-slice"
-                                  onMouseEnter={() => setHoveredSeverity(slice)}
-                                  onMouseLeave={() => setHoveredSeverity(null)}
+                            {yTicks.map((tick) => (
+                              <g key={tick.label}>
+                                <line
+                                  x1={padLeft}
+                                  x2={w - padRight}
+                                  y1={tick.y}
+                                  y2={tick.y}
+                                  stroke="rgba(255,255,255,0.14)"
+                                  strokeDasharray={tick.label === 0 ? undefined : '3 4'}
                                 />
+                                <text
+                                  x={padLeft - 6}
+                                  y={tick.y + 3}
+                                  textAnchor="end"
+                                  fill="rgba(238,240,255,0.72)"
+                                  fontSize="9.5"
+                                >
+                                  {tick.label}
+                                </text>
+                              </g>
+                            ))}
+
+                            {rawPts.map((pt, i) => {
+                              const showLabel =
+                                sorted.length <= 4 ||
+                                i === 0 ||
+                                i === sorted.length - 1 ||
+                                i === Math.floor((sorted.length - 1) / 2);
+                              if (!showLabel) return null;
+                              return (
+                                <text
+                                  key={sorted[i].scan_id}
+                                  x={pt.x}
+                                  y={h - 6}
+                                  textAnchor="middle"
+                                  fill="rgba(238,240,255,0.75)"
+                                  fontSize="9"
+                                >
+                                  {formatShortDate(sorted[i].started_at)}
+                                </text>
                               );
                             })}
-                            <text
-                              x={cx}
-                              y={cy - 4}
-                              textAnchor="middle"
-                              className="rs-sev-center-val"
-                            >
-                              {hoveredSeverity ? hoveredSeverity.value : total}
-                            </text>
-                            <text
-                              x={cx}
-                              y={cy + 14}
-                              textAnchor="middle"
-                              className="rs-sev-center-lbl"
-                            >
-                              {hoveredSeverity ? hoveredSeverity.label : 'Findings'}
-                            </text>
+
+                            <path d={buildArea(rawPts)} fill="url(#rsAreaRaw)" />
+                            <path
+                              d={buildLine(rawPts)}
+                              fill="none"
+                              stroke="#c7d2fe"
+                              strokeWidth="2.2"
+                            />
+
+                            <path d={buildArea(highPts)} fill="url(#rsAreaHigh)" />
+                            <path
+                              d={buildLine(highPts)}
+                              fill="none"
+                              stroke="#fde68a"
+                              strokeWidth="2.2"
+                            />
+
+                            {rawPts.map((pt, i) => {
+                              const scan = sorted[i];
+                              return (
+                                <circle
+                                  key={scan.scan_id}
+                                  cx={pt.x}
+                                  cy={pt.y}
+                                  r="3"
+                                  fill="#e0e7ff"
+                                >
+                                  <title>
+                                    {`${scan.repoLabel} / ${scan.branch_name} (${formatShortDate(scan.started_at)}): ${scan.occurrence_count} occurrences, ${scan.high_count} high`}
+                                  </title>
+                                </circle>
+                              );
+                            })}
                           </svg>
-                        </div>
-                      </section>
-                    );
-                  })()}
+
+                          <div className="rs-trend-legend">
+                            <span>
+                              <i className="rs-legend-dot raw" />
+                              Occurrences
+                            </span>
+                            <span>
+                              <i className="rs-legend-dot high" />
+                              High Severity
+                            </span>
+                          </div>
+                        </>
+                      )}
+                    </section>
+
+                    {/* Finding Severity Donut Chart (High / Medium / Low only) */}
+                    <section
+                      className="rs-trend-card rs-severity-card"
+                      aria-label="Finding Severity"
+                    >
+                      <div className="rs-sev-head">
+                        <svg
+                          width="18"
+                          height="18"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M21.21 15.89A10 10 0 1 1 8 2.83" />
+                          <path d="M22 12A10 10 0 0 0 12 2v10z" />
+                        </svg>
+                        <h2 className="rs-pulse-title">Finding Severity</h2>
+                      </div>
+
+                      {reposLoading ? (
+                        <p className="rs-activity-empty" style={{ color: 'rgba(238,240,255,0.8)' }}>
+                          Loading severities...
+                        </p>
+                      ) : reposError ? (
+                        <p className="rs-activity-empty" style={{ color: '#fecaca' }}>
+                          {reposError}
+                        </p>
+                      ) : totalFindings === 0 ? (
+                        <p className="rs-activity-empty" style={{ color: 'rgba(238,240,255,0.82)' }}>
+                          No findings recorded yet.
+                        </p>
+                      ) : (
+                        <>
+                          <div className="rs-sev-legend">
+                            {sevSlices.map((slice) => (
+                              <span
+                                key={slice.label}
+                                className="rs-sev-legend-item"
+                                onMouseEnter={() => setHoveredSeverity(slice)}
+                                onMouseLeave={() => setHoveredSeverity(null)}
+                              >
+                                <i
+                                  className="rs-sev-swatch"
+                                  style={{ backgroundColor: slice.color }}
+                                />
+                                {slice.label} ({slice.value})
+                              </span>
+                            ))}
+                          </div>
+
+                          <div className="rs-sev-donut-wrap">
+                            <svg
+                              viewBox="0 0 200 200"
+                              className="rs-sev-donut-svg"
+                              role="img"
+                              aria-label="Finding severity distribution donut chart"
+                            >
+                              {sevSlices.map((slice) => {
+                                if (slice.value <= 0) return null;
+                                const segLen = (slice.value / totalFindings) * circ;
+                                const dashArray = `${segLen} ${circ - segLen}`;
+                                const dashOffset = -offset;
+                                offset += segLen;
+
+                                return (
+                                  <circle
+                                    key={slice.label}
+                                    cx={cx}
+                                    cy={cy}
+                                    r={r}
+                                    fill="transparent"
+                                    stroke={slice.color}
+                                    strokeWidth={hoveredSeverity?.label === slice.label ? 36 : 32}
+                                    strokeDasharray={dashArray}
+                                    strokeDashoffset={dashOffset}
+                                    transform={`rotate(-90 ${cx} ${cy})`}
+                                    className="rs-sev-slice"
+                                    onMouseEnter={() => setHoveredSeverity(slice)}
+                                    onMouseLeave={() => setHoveredSeverity(null)}
+                                  />
+                                );
+                              })}
+                              <text
+                                x={cx}
+                                y={cy - 4}
+                                textAnchor="middle"
+                                className="rs-sev-center-val"
+                              >
+                                {hoveredSeverity ? hoveredSeverity.value : totalFindings}
+                              </text>
+                              <text
+                                x={cx}
+                                y={cy + 14}
+                                textAnchor="middle"
+                                className="rs-sev-center-lbl"
+                              >
+                                {hoveredSeverity ? hoveredSeverity.label : 'Findings'}
+                              </text>
+                            </svg>
+                          </div>
+                        </>
+                      )}
+                    </section>
                   </div>
                 );
               })()}
             </div>
           )}
 
-          {activeTab === 'repositories' && (
-            <section className="rs-scanners-section" aria-label="Repositories">
-              <div className="rs-scanners-header">
-                <div>
-                  <h2 className="rs-scanners-title">Repositories</h2>
-                </div>
-              </div>
-
-              <div className="rs-scans-table-card">
-                <div className="rs-scans-table-scroll">
-                  <table className="rs-scans-table">
-                    <thead>
-                      <tr>
-                        <th>Repository</th>
-                        <th>Open issues</th>
-                        <th>Last scan</th>
-                        <th>Release status</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {[
-                        {
-                          name: 'sample-web-app',
-                          issues: '11',
-                          lastScan: 'Today',
-                          status: 'Blocked',
-                          blocked: true,
-                        },
-                        {
-                          name: 'sample-api-service',
-                          issues: 'Not scanned',
-                          lastScan: 'Never',
-                          status: 'Waiting for scan',
-                          blocked: false,
-                        },
-                        {
-                          name: 'sample-mobile-app',
-                          issues: 'Not scanned',
-                          lastScan: 'Never',
-                          status: 'Waiting for scan',
-                          blocked: false,
-                        },
-                      ].map((repo) => (
-                        <tr key={repo.name}>
-                          <td>{repo.name}</td>
-                          <td>{repo.issues}</td>
-                          <td>{repo.lastScan}</td>
-                          <td
-                            style={{
-                              color: repo.blocked ? '#b91c1c' : '#111118',
-                              fontWeight: repo.blocked ? 700 : 500,
-                            }}
-                          >
-                            {repo.status}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </section>
-          )}
-
-          {activeTab === 'scanner' && (() => {
+          {activeTab === 'repositories' && (() => {
             const activeRepo = repositories.find((r) => r.repository_id === scannerRepoId) ?? null;
             const availableBranches = activeRepo ? activeRepo.branches : [];
             const activeBranch =
@@ -1436,306 +1447,466 @@ export function DashboardPage() {
             const activeScan =
               availableScans.find((s) => s.scan_id === scannerScanId) ?? null;
 
-            const allDisplayedScans = scannerScanId && activeScan
-              ? [{ repo: activeRepo!, branchName: scannerBranchName, scan: activeScan }]
-              : activeBranch && activeRepo
-                ? activeBranch.scans.map((scan) => ({
-                  repo: activeRepo,
-                  branchName: activeBranch.branch_name,
-                  scan,
-                }))
-                : activeRepo
-                  ? activeRepo.branches.flatMap((b) =>
-                    b.scans.map((scan) => ({
-                      repo: activeRepo,
-                      branchName: b.branch_name,
-                      scan,
-                    })),
-                  )
-                  : repositories.flatMap((r) =>
-                    r.branches.flatMap((b) =>
-                      b.scans.map((scan) => ({
-                        repo: r,
-                        branchName: b.branch_name,
-                        scan,
-                      })),
-                    ),
-                  );
+            const handleSelectRepoRow = (repo: RepoWithBranches) => {
+              const latestScan = getLatestRepoScan(repo);
+              const latestBranch = latestScan
+                ? repo.branches.find((b) => b.branch_name === latestScan.branch_name)
+                : undefined;
+
+              setScannerRepoId(repo.repository_id);
+              setScannerBranchName(latestScan?.branch_name ?? '');
+              setScannerScanId(latestScan?.scan_id ?? '');
+              setSelectedBranchFilter(
+                latestScan && latestBranch
+                  ? {
+                      repoName: `${repo.owner_name}/${repo.name}`,
+                      branchName: latestScan.branch_name,
+                      scanCount: latestBranch.scans.length,
+                    }
+                  : null,
+              );
+              setOpenScannerMenu(null);
+              scannerSectionRef.current?.scrollIntoView({
+                behavior: 'smooth',
+                block: 'start',
+              });
+            };
+
+            const ownerCount = new Set(scannedRepos.map((repo) => repo.owner_name)).size;
+            const totalIssues = scannedRepos.reduce(
+              (sum, repo) => sum + (getLatestRepoScan(repo)?.issue_count ?? 0),
+              0,
+            );
+            const reposWithIssues = scannedRepos.filter(
+              (repo) => (getLatestRepoScan(repo)?.issue_count ?? 0) > 0,
+            ).length;
+            const repoPercent =
+              scopedRepos.length > 0
+                ? (scannedRepos.length / scopedRepos.length) * 100
+                : 0;
+            const ownerPercent =
+              scannedRepos.length > 0
+                ? (ownerCount / scannedRepos.length) * 100
+                : 0;
+            const issuePercent =
+              scannedRepos.length > 0
+                ? (reposWithIssues / scannedRepos.length) * 100
+                : 0;
 
             return (
-              <section className="rs-scanners-section" aria-label="Scanners">
-                <div className="rs-scanners-header">
-                  <div>
-                    <h2 className="rs-scanners-title">Scanners</h2>
-                    <p className="rs-scanners-sub">
-                      {selectedBranchFilter
-                        ? `${selectedBranchFilter.repoName} / ${selectedBranchFilter.branchName}`
-                        : activeRepo
-                          ? `${activeRepo.owner_name}/${activeRepo.name}${activeBranch ? ` / ${activeBranch.branch_name}` : ''}`
-                          : 'All repositories & branches'}
-                    </p>
-                  </div>
-                  {(scannerRepoId || scannerBranchName || scannerScanId || selectedBranchFilter) && (
-                    <button
-                      type="button"
-                      className="rs-scanners-clear-btn"
-                      onClick={() => {
-                        setScannerRepoId('');
-                        setScannerBranchName('');
-                        setScannerScanId('');
-                        setSelectedBranchFilter(null);
-                        setOpenScannerMenu(null);
-                      }}
-                    >
-                      Clear filters
-                    </button>
-                  )}
+              <section className="rs-scanners-section" aria-label="Repositories">
+                <div className="rs-stat-progress-row">
+                  <StatProgressItem
+                    value={scannedRepos.length}
+                    label="Repositories"
+                    percent={repoPercent}
+                    color="#172554"
+                  />
+                  <StatProgressItem
+                    value={ownerCount}
+                    label="Owners"
+                    percent={ownerPercent}
+                    color="#2563EB"
+                  />
+                  <StatProgressItem
+                    value={totalIssues}
+                    label="Total Issues"
+                    percent={issuePercent}
+                    color="#60A5FA"
+                  />
                 </div>
 
-                {/* 3 thin selector dropdowns */}
-                <div className="rs-scanner-selectors">
-                  {/* 1. Select Repo */}
-                  <div className="rs-scanner-select-wrap">
-                    <button
-                      type="button"
-                      className={`rs-scanner-select-btn${openScannerMenu === 'repo' ? ' open' : ''}`}
-                      onClick={() =>
-                        setOpenScannerMenu((prev) => (prev === 'repo' ? null : 'repo'))
-                      }
-                      aria-expanded={openScannerMenu === 'repo'}
-                    >
-                      <span className="rs-scanner-select-text">
-                        {activeRepo
-                          ? `${activeRepo.owner_name}/${activeRepo.name}`
-                          : 'Select Repo'}
-                      </span>
-                      <svg
-                        className={`rs-activity-chevron${openScannerMenu === 'repo' ? ' open' : ''}`}
-                        width="15"
-                        height="15"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2.2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        aria-hidden="true"
-                      >
-                        <path d="m6 9 6 6 6-6" />
-                      </svg>
-                    </button>
-                    {openScannerMenu === 'repo' && (
-                      <div className="rs-scanner-dropdown-menu" role="menu">
-                        {repositories.length === 0 ? (
-                          <div className="rs-scanner-dropdown-empty">No repositories found</div>
-                        ) : (
-                          repositories.map((repo) => (
-                            <button
-                              key={repo.repository_id}
-                              type="button"
-                              role="menuitem"
-                              className={`rs-scanner-dropdown-item${scannerRepoId === repo.repository_id ? ' active' : ''
-                                }`}
-                              onClick={() => {
-                                setScannerRepoId(repo.repository_id);
-                                setScannerBranchName('');
-                                setScannerScanId('');
-                                setSelectedBranchFilter(null);
-                                setOpenScannerMenu(null);
-                              }}
-                            >
-                              {repo.owner_name}/{repo.name}
-                            </button>
-                          ))
-                        )}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* 2. Select Branch */}
-                  <div className="rs-scanner-select-wrap">
-                    <button
-                      type="button"
-                      className={`rs-scanner-select-btn${openScannerMenu === 'branch' ? ' open' : ''}`}
-                      onClick={() => {
-                        if (!scannerRepoId) {
-                          setOpenScannerMenu('repo');
-                          return;
-                        }
-                        setOpenScannerMenu((prev) => (prev === 'branch' ? null : 'branch'));
-                      }}
-                      aria-expanded={openScannerMenu === 'branch'}
-                    >
-                      <span className="rs-scanner-select-text">
-                        {activeBranch ? activeBranch.branch_name : 'Select Branch'}
-                      </span>
-                      <svg
-                        className={`rs-activity-chevron${openScannerMenu === 'branch' ? ' open' : ''}`}
-                        width="15"
-                        height="15"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2.2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        aria-hidden="true"
-                      >
-                        <path d="m6 9 6 6 6-6" />
-                      </svg>
-                    </button>
-                    {openScannerMenu === 'branch' && (
-                      <div className="rs-scanner-dropdown-menu" role="menu">
-                        {availableBranches.length === 0 ? (
-                          <div className="rs-scanner-dropdown-empty">No branches found</div>
-                        ) : (
-                          availableBranches.map((branch) => (
-                            <button
-                              key={branch.branch_name}
-                              type="button"
-                              role="menuitem"
-                              className={`rs-scanner-dropdown-item${scannerBranchName === branch.branch_name ? ' active' : ''
-                                }`}
-                              onClick={() => {
-                                setScannerBranchName(branch.branch_name);
-                                setScannerScanId('');
-                                setSelectedBranchFilter({
-                                  repoName: `${activeRepo!.owner_name}/${activeRepo!.name}`,
-                                  branchName: branch.branch_name,
-                                  scanCount: branch.scans.length,
-                                });
-                                setOpenScannerMenu(null);
-                              }}
-                            >
-                              {branch.branch_name}
-                            </button>
-                          ))
-                        )}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* 3. Select Scan */}
-                  <div className="rs-scanner-select-wrap">
-                    <button
-                      type="button"
-                      className={`rs-scanner-select-btn${openScannerMenu === 'scan' ? ' open' : ''}`}
-                      onClick={() => {
-                        if (!scannerRepoId) {
-                          setOpenScannerMenu('repo');
-                          return;
-                        }
-                        if (!scannerBranchName) {
-                          setOpenScannerMenu('branch');
-                          return;
-                        }
-                        setOpenScannerMenu((prev) => (prev === 'scan' ? null : 'scan'));
-                      }}
-                      aria-expanded={openScannerMenu === 'scan'}
-                    >
-                      <span className="rs-scanner-select-text">
-                        {activeScan
-                          ? `Scan ${activeScan.scan_id.slice(0, 8)}`
-                          : 'Select Scan'}
-                      </span>
-                      <svg
-                        className={`rs-activity-chevron${openScannerMenu === 'scan' ? ' open' : ''}`}
-                        width="15"
-                        height="15"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2.2"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        aria-hidden="true"
-                      >
-                        <path d="m6 9 6 6 6-6" />
-                      </svg>
-                    </button>
-                    {openScannerMenu === 'scan' && (
-                      <div className="rs-scanner-dropdown-menu" role="menu">
-                        {availableScans.length === 0 ? (
-                          <div className="rs-scanner-dropdown-empty">No scans found</div>
-                        ) : (
-                          availableScans.map((scan) => (
-                            <button
-                              key={scan.scan_id}
-                              type="button"
-                              role="menuitem"
-                              className={`rs-scanner-dropdown-item${scannerScanId === scan.scan_id ? ' active' : ''
-                                }`}
-                              onClick={() => {
-                                setScannerScanId(scan.scan_id);
-                                setOpenScannerMenu(null);
-                              }}
-                            >
-                              {scan.scan_id.slice(0, 8)} — {formatStatusLabel(scan.status)}
-                            </button>
-                          ))
-                        )}
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Scan details from backend — shown ONLY when all 3 boxes are selected */}
-                {activeRepo && activeBranch && activeScan ? (
-                  <div className="rs-scans-table-card">
-                    <div className="rs-scans-table-head">
-                      <h3 className="rs-scans-table-title">
-                        Scan Result — {activeRepo.owner_name}/{activeRepo.name} / {activeBranch.branch_name}
-                      </h3>
-                      <span
-                        className={`rs-activity-status ${getStatusBadgeClass(activeScan.status)}`}
-                      >
-                        {formatStatusLabel(activeScan.status)}
-                      </span>
-                    </div>
-
+                <div className="rs-scans-table-card">
+                  {reposLoading ? (
+                    <p className="rs-activity-empty">Loading repositories...</p>
+                  ) : reposError ? (
+                    <p className="rs-activity-empty error">{reposError}</p>
+                  ) : scannedRepos.length === 0 ? (
+                    <p className="rs-activity-empty">No scanned repositories yet.</p>
+                  ) : (
                     <div className="rs-scans-table-scroll">
                       <table className="rs-scans-table">
                         <thead>
                           <tr>
-                            <th>Scan ID</th>
-                            <th>Commit</th>
-                            <th>Message</th>
+                            <th>Repository</th>
+                            <th>Owner</th>
+                            <th>Latest Branch</th>
                             <th>Pushed By</th>
                             <th>Issues</th>
-                            <th>Occurrences</th>
-                            <th>High</th>
-                            <th>Medium</th>
-                            <th>Low</th>
+                            <th>Last Scan</th>
+                            <th>Status</th>
                           </tr>
                         </thead>
                         <tbody>
-                          <tr>
-                            <td className="rs-scan-mono">{activeScan.scan_id.slice(0, 8)}</td>
-                            <td className="rs-scan-mono">
-                              {activeScan.commit_hash ? activeScan.commit_hash.slice(0, 7) : '—'}
-                            </td>
-                            <td>{activeScan.commit_message || '—'}</td>
-                            <td>{activeScan.pushed_by || '—'}</td>
-                            <td>{activeScan.issue_count}</td>
-                            <td>{activeScan.occurrence_count}</td>
-                            <td>{activeScan.high_count}</td>
-                            <td>{activeScan.medium_count}</td>
-                            <td>{activeScan.low_count}</td>
-                          </tr>
+                          {scannedRepos.map((repo) => {
+                            const latestScan = getLatestRepoScan(repo);
+                            const isSelected = scannerRepoId === repo.repository_id;
+                            return (
+                              <tr
+                                key={repo.repository_id}
+                                className={isSelected ? 'selected' : undefined}
+                                onClick={() => handleSelectRepoRow(repo)}
+                              >
+                                <td>{repo.name}</td>
+                                <td>{repo.owner_name}</td>
+                                <td>{latestScan?.branch_name ?? '—'}</td>
+                                <td>{latestScan?.pushed_by || '—'}</td>
+                                <td>{latestScan ? latestScan.issue_count : '—'}</td>
+                                <td>
+                                  {latestScan ? formatScanDate(latestScan.started_at) : '—'}
+                                </td>
+                                <td>
+                                  {latestScan ? (
+                                    <span
+                                      className={`rs-activity-status ${getStatusBadgeClass(latestScan.status)}`}
+                                    >
+                                      {formatStatusLabel(latestScan.status)}
+                                    </span>
+                                  ) : (
+                                    '—'
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })}
                         </tbody>
                       </table>
                     </div>
+                  )}
+                </div>
+
+                {/* Scanner section right below Repositories table */}
+                <div
+                  ref={scannerSectionRef}
+                  style={{ marginTop: 28, scrollMarginTop: 20 }}
+                >
+                  <div className="rs-scanners-header">
+                    <h2 className="rs-scanners-title">Scanner</h2>
+                    {(scannerRepoId || scannerBranchName || scannerScanId || selectedBranchFilter) && (
+                      <button
+                        type="button"
+                        className="rs-scanners-clear-btn"
+                        onClick={() => {
+                          setScannerRepoId('');
+                          setScannerBranchName('');
+                          setScannerScanId('');
+                          setSelectedBranchFilter(null);
+                          setOpenScannerMenu(null);
+                        }}
+                      >
+                        Clear filters
+                      </button>
+                    )}
                   </div>
-                ) : (
-                  <div className="rs-scans-table-card">
-                    <p className="rs-activity-empty">
-                      Select a repository, branch, and scan above to view scan results.
-                    </p>
+
+                  {/* 3 thin selector dropdowns */}
+                  <div className="rs-scanner-selectors">
+                    {/* 1. Select Repo */}
+                    <div className="rs-scanner-select-wrap">
+                      <button
+                        type="button"
+                        className={`rs-scanner-select-btn${openScannerMenu === 'repo' ? ' open' : ''}`}
+                        onClick={() =>
+                          setOpenScannerMenu((prev) => (prev === 'repo' ? null : 'repo'))
+                        }
+                        aria-expanded={openScannerMenu === 'repo'}
+                      >
+                        <span className="rs-scanner-select-text">
+                          {activeRepo
+                            ? `${activeRepo.owner_name}/${activeRepo.name}`
+                            : 'Select Repo'}
+                        </span>
+                        <svg
+                          className={`rs-activity-chevron${openScannerMenu === 'repo' ? ' open' : ''}`}
+                          width="15"
+                          height="15"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2.2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="m6 9 6 6 6-6" />
+                        </svg>
+                      </button>
+                      {openScannerMenu === 'repo' && (
+                        <div className="rs-scanner-dropdown-menu" role="menu">
+                          {scannedRepos.length === 0 ? (
+                            <div className="rs-scanner-dropdown-empty">No scanned repositories found</div>
+                          ) : (
+                            scannedRepos.map((repo) => (
+                              <button
+                                key={repo.repository_id}
+                                type="button"
+                                role="menuitem"
+                                className={`rs-scanner-dropdown-item${scannerRepoId === repo.repository_id ? ' active' : ''
+                                  }`}
+                                onClick={() => {
+                                  setScannerRepoId(repo.repository_id);
+                                  setScannerBranchName('');
+                                  setScannerScanId('');
+                                  setSelectedBranchFilter(null);
+                                  setOpenScannerMenu(null);
+                                }}
+                              >
+                                {repo.owner_name}/{repo.name}
+                              </button>
+                            ))
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* 2. Select Branch */}
+                    <div className="rs-scanner-select-wrap">
+                      <button
+                        type="button"
+                        className={`rs-scanner-select-btn${openScannerMenu === 'branch' ? ' open' : ''}`}
+                        onClick={() => {
+                          if (!scannerRepoId) {
+                            setOpenScannerMenu('repo');
+                            return;
+                          }
+                          setOpenScannerMenu((prev) => (prev === 'branch' ? null : 'branch'));
+                        }}
+                        aria-expanded={openScannerMenu === 'branch'}
+                      >
+                        <span className="rs-scanner-select-text">
+                          {activeBranch ? activeBranch.branch_name : 'Select Branch'}
+                        </span>
+                        <svg
+                          className={`rs-activity-chevron${openScannerMenu === 'branch' ? ' open' : ''}`}
+                          width="15"
+                          height="15"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2.2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="m6 9 6 6 6-6" />
+                        </svg>
+                      </button>
+                      {openScannerMenu === 'branch' && (
+                        <div className="rs-scanner-dropdown-menu" role="menu">
+                          {availableBranches.length === 0 ? (
+                            <div className="rs-scanner-dropdown-empty">No branches found</div>
+                          ) : (
+                            availableBranches.map((branch) => (
+                              <button
+                                key={branch.branch_name}
+                                type="button"
+                                role="menuitem"
+                                className={`rs-scanner-dropdown-item${scannerBranchName === branch.branch_name ? ' active' : ''
+                                  }`}
+                                onClick={() => {
+                                  setScannerBranchName(branch.branch_name);
+                                  setScannerScanId('');
+                                  setSelectedBranchFilter({
+                                    repoName: `${activeRepo!.owner_name}/${activeRepo!.name}`,
+                                    branchName: branch.branch_name,
+                                    scanCount: branch.scans.length,
+                                  });
+                                  setOpenScannerMenu(null);
+                                }}
+                              >
+                                {branch.branch_name}
+                              </button>
+                            ))
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* 3. Select Scan */}
+                    <div className="rs-scanner-select-wrap">
+                      <button
+                        type="button"
+                        className={`rs-scanner-select-btn${openScannerMenu === 'scan' ? ' open' : ''}`}
+                        onClick={() => {
+                          if (!scannerRepoId) {
+                            setOpenScannerMenu('repo');
+                            return;
+                          }
+                          if (!scannerBranchName) {
+                            setOpenScannerMenu('branch');
+                            return;
+                          }
+                          setOpenScannerMenu((prev) => (prev === 'scan' ? null : 'scan'));
+                        }}
+                        aria-expanded={openScannerMenu === 'scan'}
+                      >
+                        <span className="rs-scanner-select-text">
+                          {scannerScanId === ALL_SCANS_VALUE && availableScans.length > 0
+                            ? `All Scans (${availableScans.length})`
+                            : activeScan
+                              ? `Scan ${activeScan.scan_id.slice(0, 8)}`
+                              : 'Select Scan'}
+                        </span>
+                        <svg
+                          className={`rs-activity-chevron${openScannerMenu === 'scan' ? ' open' : ''}`}
+                          width="15"
+                          height="15"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2.2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                        >
+                          <path d="m6 9 6 6 6-6" />
+                        </svg>
+                      </button>
+                      {openScannerMenu === 'scan' && (
+                        <div className="rs-scanner-dropdown-menu" role="menu">
+                          {availableScans.length === 0 ? (
+                            <div className="rs-scanner-dropdown-empty">No scans found</div>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                role="menuitem"
+                                className={`rs-scanner-dropdown-item${scannerScanId === ALL_SCANS_VALUE ? ' active' : ''
+                                  }`}
+                                onClick={() => {
+                                  setScannerScanId(ALL_SCANS_VALUE);
+                                  setOpenScannerMenu(null);
+                                }}
+                              >
+                                Select All ({availableScans.length})
+                              </button>
+                              {availableScans.map((scan) => (
+                                <button
+                                  key={scan.scan_id}
+                                  type="button"
+                                  role="menuitem"
+                                  className={`rs-scanner-dropdown-item${scannerScanId === scan.scan_id ? ' active' : ''
+                                    }`}
+                                  onClick={() => {
+                                    setScannerScanId(scan.scan_id);
+                                    setOpenScannerMenu(null);
+                                  }}
+                                >
+                                  {scan.scan_id.slice(0, 8)} — {formatStatusLabel(scan.status)}
+                                </button>
+                              ))}
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   </div>
-                )}
+
+                  {/* Scan details from backend — single scan or all scans for the branch */}
+                  {(() => {
+                    const isAllScans = scannerScanId === ALL_SCANS_VALUE;
+                    const selectedScans = isAllScans
+                      ? availableScans
+                      : activeScan
+                        ? [activeScan]
+                        : [];
+
+                    if (!activeRepo || !activeBranch || selectedScans.length === 0) {
+                      return (
+                        <div className="rs-scans-table-card">
+                          <p className="rs-activity-empty">
+                            Select a repository, branch, and scan above to view scan results.
+                          </p>
+                        </div>
+                      );
+                    }
+
+                    return (
+                      <div className="rs-scans-table-card">
+                        <div className="rs-scans-table-head">
+                          <h3 className="rs-scans-table-title">
+                            {isAllScans ? 'Scan Results' : 'Scan Result'} — {activeRepo.owner_name}/{activeRepo.name} / {activeBranch.branch_name}
+                          </h3>
+                          {isAllScans ? (
+                            <span className="rs-activity-count">
+                              {selectedScans.length}{' '}
+                              {selectedScans.length === 1 ? 'scan' : 'scans'}
+                            </span>
+                          ) : (
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                              <span
+                                className={`rs-activity-status ${getStatusBadgeClass(selectedScans[0].status)}`}
+                              >
+                                {formatStatusLabel(selectedScans[0].status)}
+                              </span>
+                              <button
+                                type="button"
+                                className="rs-findings-open-btn"
+                                onClick={() => navigate(`/dashboard/scans/${selectedScans[0].scan_id}`)}
+                              >
+                                View issues &rarr;
+                              </button>
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="rs-scans-table-scroll">
+                          <table className="rs-scans-table">
+                            <thead>
+                              <tr>
+                                <th>Scan ID</th>
+                                <th>Commit</th>
+                                <th>Message</th>
+                                <th>Pushed By</th>
+                                <th>Issues</th>
+                                <th>Occurrences</th>
+                                <th>High</th>
+                                <th>Medium</th>
+                                <th>Low</th>
+                                {isAllScans && <th>Status</th>}
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {selectedScans.map((scan) => (
+                                <tr
+                                  key={scan.scan_id}
+                                  onClick={() => navigate(`/dashboard/scans/${scan.scan_id}`)}
+                                  title="Click to view all issues for this scan"
+                                >
+                                  <td className="rs-scan-mono">{scan.scan_id.slice(0, 8)}</td>
+                                  <td className="rs-scan-mono">
+                                    {scan.commit_hash ? scan.commit_hash.slice(0, 7) : '—'}
+                                  </td>
+                                  <td>{scan.commit_message || '—'}</td>
+                                  <td>{scan.pushed_by || '—'}</td>
+                                  <td>{scan.issue_count}</td>
+                                  <td>{scan.occurrence_count}</td>
+                                  <td>{scan.high_count}</td>
+                                  <td>{scan.medium_count}</td>
+                                  <td>{scan.low_count}</td>
+                                  {isAllScans && (
+                                    <td>
+                                      <span
+                                        className={`rs-activity-status ${getStatusBadgeClass(scan.status)}`}
+                                      >
+                                        {formatStatusLabel(scan.status)}
+                                      </span>
+                                    </td>
+                                  )}
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    );
+                  })()}
+                </div>
               </section>
             );
           })()}
+
+          {activeTab === 'documentation' && <DocumentationContent />}
 
           {activeTab === 'integrations' && (
             <section

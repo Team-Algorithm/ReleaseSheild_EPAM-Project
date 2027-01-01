@@ -63,7 +63,7 @@ export function LandingPage() {
           </a>
 
           <nav className="rs-nav-links" aria-label="Primary navigation">
-            <button type="button" className="rs-nav-link" onClick={() => navigate('/')}>
+            <button type="button" className="rs-nav-link" onClick={() => navigate('/signin')}>
               Home
             </button>
             <button type="button" className="rs-nav-link" onClick={handleOpenDocs}>
@@ -99,7 +99,6 @@ export function LandingPage() {
       <main>
         <section id="top" className="rs-hero">
           <div className="rs-hero-spotlight" aria-hidden="true">
-            <div className="rs-hero-spotlight-bar" />
             <div className="rs-hero-spotlight-cone" />
           </div>
 

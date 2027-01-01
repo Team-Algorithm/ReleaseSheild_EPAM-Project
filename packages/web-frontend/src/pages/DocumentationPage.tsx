@@ -150,8 +150,7 @@ const DOC_CARDS = [
   },
 ];
 
-export function DocumentationPage() {
-  const navigate = useNavigate();
+export function DocumentationContent() {
   const [copied, setCopied] = useState(false);
 
   const handleCopy = async () => {
@@ -163,6 +162,48 @@ export function DocumentationPage() {
       // Clipboard may be blocked in some browsers
     }
   };
+
+  return (
+    <main className="rs-docs-main">
+      <section className="rs-container rs-docs-hero">
+        <p className="rs-docs-eyebrow">Get setup</p>
+        <h1 className="rs-docs-title">ReleaseShield Documentation</h1>
+        <p className="rs-docs-subtitle">
+          No need to sign in — start scanning right away.
+        </p>
+
+        <div className="rs-docs-card-grid">
+          {DOC_CARDS.map((card) => (
+            <article key={card.id} className="rs-docs-card">
+              <div className="rs-docs-card-icon">{card.icon}</div>
+              <h2 className="rs-docs-card-title">{card.title}</h2>
+              <p className="rs-docs-card-desc">{card.description}</p>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <section className="rs-container rs-docs-ci-section" aria-label="GitHub Actions setup">
+        <h2 className="rs-docs-section-title">Run with GitHub Actions</h2>
+
+        <div className="rs-docs-code-wrap" style={{ marginTop: '20px' }}>
+          <div className="rs-docs-code-bar">
+            <span className="rs-docs-code-path">.github/workflows/releaseshield.yml</span>
+            <button type="button" className="rs-docs-copy-btn" onClick={handleCopy}>
+              {copied ? 'Copied' : 'Copy'}
+            </button>
+          </div>
+          <pre className="rs-docs-code">
+            <code>{WORKFLOW_YAML}</code>
+          </pre>
+        </div>
+      </section>
+    </main>
+  );
+}
+
+export function DocumentationPage() {
+  const navigate = useNavigate();
 
   return (
     <div className="rs-docs-page">
@@ -216,41 +257,7 @@ export function DocumentationPage() {
         </div>
       </header>
 
-      <main className="rs-docs-main">
-        <section className="rs-container rs-docs-hero">
-          <p className="rs-docs-eyebrow">Get setup</p>
-          <h1 className="rs-docs-title">ReleaseShield Documentation</h1>
-          <p className="rs-docs-subtitle">
-            No need to sign in — start scanning right away.
-          </p>
-
-          <div className="rs-docs-card-grid">
-            {DOC_CARDS.map((card) => (
-              <article key={card.id} className="rs-docs-card">
-                <div className="rs-docs-card-icon">{card.icon}</div>
-                <h2 className="rs-docs-card-title">{card.title}</h2>
-                <p className="rs-docs-card-desc">{card.description}</p>
-              </article>
-            ))}
-          </div>
-        </section>
-
-        <section className="rs-container rs-docs-ci-section" aria-label="GitHub Actions setup">
-          <h2 className="rs-docs-section-title">Run with GitHub Actions</h2>
-
-          <div className="rs-docs-code-wrap" style={{ marginTop: '20px' }}>
-            <div className="rs-docs-code-bar">
-              <span className="rs-docs-code-path">.github/workflows/releaseshield.yml</span>
-              <button type="button" className="rs-docs-copy-btn" onClick={handleCopy}>
-                {copied ? 'Copied' : 'Copy'}
-              </button>
-            </div>
-            <pre className="rs-docs-code">
-              <code>{WORKFLOW_YAML}</code>
-            </pre>
-          </div>
-        </section>
-      </main>
+      <DocumentationContent />
     </div>
   );
 }
